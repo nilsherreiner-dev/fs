@@ -273,7 +273,8 @@ async function spotSync(kid, pid, p) {
   if (!ort) ort = await ortSuchen(p);
   const r = p.r || {}, sc = p.rs === 10 ? 1 : 2;
   // Feste Feldliste: Spot-Foto (photo) und Galerie (Unterliste bilder) gelangen NIE in den öffentlichen Bereich
-  const data = { ort, uid: pub, name: str(p.name, 80) || 'Ohne Namen', desc: str(p.desc, 1000), r: { g: cl10(r.g * sc), a: cl10(r.a * sc), u: cl10(r.u * sc) }, updatedAt: FieldValue.serverTimestamp() };
+  const zeit = (v, n) => Number.isInteger(v) && v >= 0 && v < n ? v : null; // wann bewertet: Jahreszeit 0–3, Tageszeit 0–5
+  const data = { ort, uid: pub, name: str(p.name, 80) || 'Ohne Namen', desc: str(p.desc, 1000), r: { g: cl10(r.g * sc), a: cl10(r.a * sc), u: cl10(r.u * sc) }, jz: zeit(p.jz, 4), tz: zeit(p.tz, 6), updatedAt: FieldValue.serverTimestamp() };
   if (!cur.exists) data.createdAt = FieldValue.serverTimestamp();
   await ref.set(data, { merge: true });
   await db.doc('profile/' + pub).set(profilAus(nutzer));
@@ -294,7 +295,10 @@ async function ortRechnen(oid) {
   const sum = { g: 0, a: 0, u: 0 }, cnt = { g: 0, a: 0, u: 0 };
   q.forEach(d => { const r = d.data().r || {}; for (const k of ['g', 'a', 'u']) if (r[k] > 0) { sum[k] += r[k]; cnt[k]++; } });
   const r = {}; for (const k of ['g', 'a', 'u']) r[k] = cnt[k] ? Math.round(sum[k] / cnt[k] * 10) / 10 : 0;
-  try { await ref.update({ n: q.size, r, updatedAt: FieldValue.serverTimestamp() }); } catch (e) { if (e.code !== 5) throw e; } // 5 = NOT_FOUND
+  // Wann wurde bewertet? Anzahl und Ø-Gesamtnote je Jahres- und Tageszeit → daraus ergibt sich die beste Besuchszeit
+  const zeitAgg = (feld, n) => { const N = Array(n).fill(0), S = Array(n).fill(0); q.forEach(d => { const x = d.data(), v = x[feld], g = (x.r || {}).g; if (Number.isInteger(v) && v >= 0 && v < n && g > 0) { N[v]++; S[v] += g; } }); return { n: N, g: S.map((t, i) => N[i] ? Math.round(t / N[i] * 10) / 10 : 0) }; };
+  const jz = zeitAgg('jz', 4), tz = zeitAgg('tz', 6);
+  try { await ref.update({ n: q.size, r, jzN: jz.n, jzG: jz.g, tzN: tz.n, tzG: tz.g, updatedAt: FieldValue.serverTimestamp() }); } catch (e) { if (e.code !== 5) throw e; } // 5 = NOT_FOUND
   return q.size;
 }
 async function profilAufraeumen(uid) {

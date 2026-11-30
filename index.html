@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="GS">
-<meta name="app-version" content="2026.11.30-39">
+<meta name="app-version" content="2026.11.30-41">
 <meta name="theme-color" content="#1c1016">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -267,20 +267,14 @@ body.needs-setup #setup{display:block}
 .zeitkopf{display:flex;align-items:baseline;gap:10px}.zeitkopf h3{margin:0}
 .zeitwert{color:var(--mut);font-size:14px;font-weight:700}.zeit.gesetzt .zeitwert{color:var(--ink)}
 .zeitkopf .linkbtn{margin-left:auto;font-size:13px;min-height:32px}
-.zeitsyms{display:flex;justify-content:space-between;padding:0 2px;margin:8px 0 0}
-.zs{width:36px;height:36px;border:0;border-radius:50%;background:none;color:var(--mut);display:grid;place-items:center;padding:0;cursor:pointer}
-.zs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.zs.on{background:var(--acc);color:#fff}
-.zeitsyms{padding:0}
-input.zeitslider{-webkit-appearance:none;appearance:none;display:block;width:calc(100% - 12px);margin:4px 6px 0;padding:0;height:32px;background:none;border:0;border-radius:0;box-shadow:none;cursor:pointer}
-input.zeitslider:focus{outline:none}
-input.zeitslider::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--line)}
-input.zeitslider::-moz-range-track{height:6px;border-radius:3px;background:var(--line)}
-input.zeitslider::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:var(--acc);border:3px solid var(--haut);box-shadow:0 2px 8px rgba(0,0,0,.4)}
-input.zeitslider::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--acc);border:3px solid var(--haut)}
-input.zeitslider:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px rgba(196,69,108,.45)}
-input.zeitslider.leer::-webkit-slider-thumb{background:var(--line);border-color:var(--mut)}
-input.zeitslider.leer::-moz-range-thumb{background:var(--line);border-color:var(--mut)}
+.zbahn{--n:4;--i:0;position:relative;display:grid;grid-template-columns:repeat(var(--n),1fr);height:52px;margin:10px 0 0;padding:0 4px;border-radius:999px;background:var(--field);touch-action:none;cursor:pointer;-webkit-user-select:none;user-select:none}
+.zbahn:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.zknopf{position:absolute;top:4px;width:44px;height:44px;border-radius:50%;background:var(--acc);box-shadow:0 2px 10px rgba(0,0,0,.35),0 0 14px rgba(196,69,108,.45);left:calc(4px + (var(--i) + .5) * (100% - 8px) / var(--n) - 22px);transition:left .18s cubic-bezier(.2,.9,.3,1.1);pointer-events:none}
+.zbahn.ziehen .zknopf{transition:none}
+.zbahn.leer .zknopf{display:none}
+.zs{position:relative;z-index:1;display:grid;place-items:center;color:var(--mut);pointer-events:none}
+.zs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:color .15s}
+.zs.on{color:#fff}
 .zeitchips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
 .zeitchips .badge{margin:0}.zeitchips svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #intro{position:fixed;inset:0;z-index:2500}
@@ -839,37 +833,69 @@ const ZI = {
 };
 const zico = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ZI[k] || ''}</svg>`;
 const ZEITEN = {
-  jz: { titel: 'Beste Jahreszeit', liste: [['fruehling', 'Frühling'], ['sommer', 'Sommer'], ['herbst', 'Herbst'], ['winter', 'Winter']] },
-  tz: { titel: 'Beste Tageszeit', liste: [['morgen', 'Morgens'], ['vormittag', 'Vormittags'], ['mittag', 'Mittags'], ['nachmittag', 'Nachmittags'], ['abend', 'Abends'], ['nacht', 'Nachts']] }
+  jz: { titel: 'Jahreszeit', liste: [['fruehling', 'Frühling'], ['sommer', 'Sommer'], ['herbst', 'Herbst'], ['winter', 'Winter']] },
+  tz: { titel: 'Tageszeit', liste: [['morgen', 'Morgens'], ['vormittag', 'Vormittags'], ['mittag', 'Mittags'], ['nachmittag', 'Nachmittags'], ['abend', 'Abends'], ['nacht', 'Nachts']] }
 };
+// Wann bewertet wird: vorbelegt mit „jetzt“ (meist bewertet man vor Ort), änderbar
+function zeitJetzt(d = new Date()) {
+  const m = d.getMonth(), h = d.getHours();
+  const jz = m >= 2 && m <= 4 ? 0 : m >= 5 && m <= 7 ? 1 : m >= 8 && m <= 10 ? 2 : 3;
+  const tz = h >= 5 && h < 9 ? 0 : h >= 9 && h < 12 ? 1 : h >= 12 && h < 14 ? 2 : h >= 14 && h < 17 ? 3 : h >= 17 && h < 21 ? 4 : 5;
+  return { jz, tz };
+}
 const zeitOk = (k, v) => Number.isInteger(v) && v >= 0 && v < ZEITEN[k].liste.length ? v : null;
 function zeitHtml(k, wert) {
-  const z = ZEITEN[k], w = zeitOk(k, wert), mitte = Math.floor((z.liste.length - 1) / 2);
-  return `<div class="zeit${w !== null ? ' gesetzt' : ''}" data-zk="${k}"><div class="zeitkopf"><h3>${z.titel}</h3><span class="zeitwert">${w !== null ? z.liste[w][1] : 'Keine Angabe'}</span>
+  const z = ZEITEN[k], w = zeitOk(k, wert), n = z.liste.length;
+  return `<div class="zeit${w !== null ? ' gesetzt' : ''}" data-zk="${k}"><div class="zeitkopf"><h3 id="zh-${k}">${z.titel}</h3><span class="zeitwert">${w !== null ? z.liste[w][1] : 'Keine Angabe'}</span>
     <button type="button" class="linkbtn" data-act="zeit-weg" data-zk="${k}"${w === null ? ' hidden' : ''}>Entfernen</button></div>
-    <div class="zeitsyms">${z.liste.map(([ic, l], i) => `<button type="button" class="zs${w === i ? ' on' : ''}" data-act="zeit-set" data-zk="${k}" data-i="${i}" aria-label="${l}" aria-pressed="${w === i}" title="${l}">${zico(ic)}</button>`).join('')}</div>
-    <input type="range" class="zeitslider${w === null ? ' leer' : ''}" data-zk="${k}" min="0" max="${z.liste.length - 1}" step="1" value="${w !== null ? w : mitte}" aria-label="${z.titel}" aria-valuetext="${w !== null ? z.liste[w][1] : 'Keine Angabe'}"></div>`;
+    <div class="zbahn${w === null ? ' leer' : ''}" data-zk="${k}" style="--n:${n};--i:${w !== null ? w : 0}" role="slider" tabindex="0" aria-labelledby="zh-${k}" aria-valuemin="0" aria-valuemax="${n - 1}" aria-valuenow="${w !== null ? w : 0}" aria-valuetext="${w !== null ? z.liste[w][1] : 'Keine Angabe'}">
+      <span class="zknopf"></span>${z.liste.map(([ic, l], i) => `<span class="zs${w === i ? ' on' : ''}" title="${l}">${zico(ic)}</span>`).join('')}</div></div>`;
 }
 function zeitSetzen(k, v) {
   if (!draft || !ZEITEN[k]) return;
-  draft[k] = v === null ? null : zeitOk(k, v);
+  const neu = v === null ? null : zeitOk(k, v);
+  if (draft[k] === neu) return;
+  draft[k] = neu;
   const el = $(`#pf .zeit[data-zk="${k}"]`); if (!el) return;
-  const z = ZEITEN[k], w = draft[k];
+  const z = ZEITEN[k], w = draft[k], bahn = el.querySelector('.zbahn');
   el.classList.toggle('gesetzt', w !== null);
   el.querySelector('.zeitwert').textContent = w !== null ? z.liste[w][1] : 'Keine Angabe';
   el.querySelector('[data-act="zeit-weg"]').hidden = w === null;
-  el.querySelectorAll('.zs').forEach((b, i) => { b.classList.toggle('on', i === w); b.setAttribute('aria-pressed', i === w); });
-  const r = el.querySelector('.zeitslider'); r.classList.toggle('leer', w === null);
-  if (w !== null) r.value = w; else r.value = Math.floor((z.liste.length - 1) / 2);
-  r.setAttribute('aria-valuetext', w !== null ? z.liste[w][1] : 'Keine Angabe');
+  el.querySelectorAll('.zs').forEach((s2, i) => s2.classList.toggle('on', i === w));
+  bahn.classList.toggle('leer', w === null);
+  if (w !== null) { bahn.style.setProperty('--i', w); bahn.setAttribute('aria-valuenow', w); }
+  bahn.setAttribute('aria-valuetext', w !== null ? z.liste[w][1] : 'Keine Angabe');
 }
+// Regler: tippen, ziehen oder Pfeiltasten
+let zZug = null;
+const zIndex = (bahn, x) => { const r = bahn.getBoundingClientRect(), n = ZEITEN[bahn.dataset.zk].liste.length; return Math.max(0, Math.min(n - 1, Math.floor((x - r.left - 4) / ((r.width - 8) / n)))); };
+document.addEventListener('pointerdown', e => {
+  const bahn = e.target.closest && e.target.closest('.zbahn'); if (!bahn) return;
+  e.preventDefault(); zZug = bahn; bahn.classList.add('ziehen');
+  try { bahn.setPointerCapture(e.pointerId); } catch {}
+  zeitSetzen(bahn.dataset.zk, zIndex(bahn, e.clientX));
+});
+document.addEventListener('pointermove', e => { if (zZug) zeitSetzen(zZug.dataset.zk, zIndex(zZug, e.clientX)); });
+const zEnde = () => { if (zZug) { zZug.classList.remove('ziehen'); zZug = null; } };
+document.addEventListener('pointerup', zEnde); document.addEventListener('pointercancel', zEnde);
+document.addEventListener('keydown', e => {
+  const bahn = e.target.closest && e.target.closest('.zbahn'); if (!bahn || !draft) return;
+  const k = bahn.dataset.zk, n = ZEITEN[k].liste.length, w = draft[k];
+  let v;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowUp') v = w === null ? 0 : Math.min(n - 1, w + 1);
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') v = w === null ? 0 : Math.max(0, w - 1);
+  else if (e.key === 'Home') v = 0; else if (e.key === 'End') v = n - 1;
+  else if (e.key === 'Delete' || e.key === 'Backspace') v = null;
+  else return;
+  e.preventDefault(); zeitSetzen(k, v);
+});
 function zeitChips(p) {
   const out = ['jz', 'tz'].map(k => { const w = zeitOk(k, p[k]); return w === null ? '' : `<span class="badge">${zico(ZEITEN[k].liste[w][0])} ${ZEITEN[k].liste[w][1]}</span>`; }).join('');
-  return out ? `<div class="zeitchips" aria-label="Am schönsten">${out}</div>` : '';
+  return out ? `<div class="zeitchips"><span class="small mut" style="align-self:center">Bewertet</span>${out}</div>` : '';
 }
 
 function newDraft(lat, lng, address = '') {
-  draft = { name: '', desc: '', address, autoAddr: address, lat, lng, photo: '', r: { g: 0, a: 0, u: 0 }, pub: false, pubBy: '', offen: WISH, jz: null, tz: null };
+  draft = { name: '', desc: '', address, autoAddr: address, lat, lng, photo: '', r: { g: 0, a: 0, u: 0 }, pub: false, pubBy: '', offen: WISH, ...(WISH ? { jz: null, tz: null } : zeitJetzt()) };
   showForm();
 }
 function showForm() {
@@ -883,11 +909,13 @@ function showForm() {
     <div class="addrrow"><label>Adresse<input id="fAddr" maxlength="200" value="${esc(d.address)}" placeholder="Adresse wird ermittelt…" autocomplete="off"></label>
       <button type="button" class="btn" data-act="readdr" aria-label="Adresse aus Position neu ermitteln">${ico('refresh')}</button></div>
     <button type="button" class="linkbtn" data-act="move">Position auf der Karte ändern</button>
-    ${zeitHtml('jz', d.jz)}
-    ${zeitHtml('tz', d.tz)}
     <label class="chk"><input type="checkbox" id="fOffen"${d.offen ? ' checked' : ''}><span><b>${ico('heart')} Noch nicht besucht</b><br><span class="small mut">Landet in euren Favoriten (Herz oben). Bewerten könnt ihr, sobald ihr da wart.</span></span></label>
     <div class="ratesec"><h3>Bewertung</h3>
     ${CATS.map(([k, l]) => `<div class="rate" data-rk="${k}"><span>${l}</span><span class="r">${stars(k, d.r[k], true)}<span class="n" id="n-${k}">${d.r[k]}/10</span></span></div>`).join('')}
+    <h3 style="margin-top:18px">Wann wart ihr dort?</h3>
+    <p class="small mut" style="margin:-4px 0 0">Vorbelegt mit jetzt. Aus vielen Bewertungen ergibt sich mit der Zeit, wann ein Ort am schönsten ist.</p>
+    ${zeitHtml('jz', d.jz)}
+    ${zeitHtml('tz', d.tz)}
     <p class="small mut" style="margin-top:6px">Pro Kategorie mindestens ein Stern. Linke Sternhälfte = halber Stern. Nochmal auf denselben Wert tippen setzt zurück.</p>
     <label class="chk pubchk"><input type="checkbox" id="fPub"${d.pub ? ' checked' : ''}><span><b>Auf der öffentlichen Karte teilen</b><br><span class="small mut">Ohne Fotos. Andere sehen von dir nur dein Profilbild und „${esc(kurz(myName()))}“.${d.pubBy && d.pubBy !== me.uid ? ' Ein anderes Mitglied hat diesen Spot geteilt.' : ''}</span></span></label></div>
     <div class="row-btns"><button type="button" class="btn" data-act="cancel">Abbrechen</button><button type="submit" class="btn primary">Speichern</button></div>
@@ -2167,7 +2195,7 @@ function savePin() {
   }
   if (!fs) { toast('Nicht verbunden'); return; }
   const { F } = fs;
-  const data = { name: d.name, desc: d.desc, address: d.address, lat: d.lat, lng: d.lng, photo: d.photo || '', r: { g: clampR(d.r.g), a: clampR(d.r.a), u: clampR(d.r.u) }, rs: 10, pub: d.pub && !d.offen ? (d.pubBy || me.uid) : null, offen: !!d.offen, jz: zeitOk('jz', d.jz), tz: zeitOk('tz', d.tz), updatedAt: F.serverTimestamp() };
+  const data = { name: d.name, desc: d.desc, address: d.address, lat: d.lat, lng: d.lng, photo: d.photo || '', r: { g: clampR(d.r.g), a: clampR(d.r.a), u: clampR(d.r.u) }, rs: 10, pub: d.pub && !d.offen ? (d.pubBy || me.uid) : null, offen: !!d.offen, jz: d.offen ? null : zeitOk('jz', d.jz), tz: d.offen ? null : zeitOk('tz', d.tz), updatedAt: F.serverTimestamp() };
   if (d.offen && !WISH) setTimeout(() => toast('In Favoriten gespeichert – das Herz oben zeigt alle', 3500), 400);
   if (!d.offen && d.wasOffen && WISH) setTimeout(() => toast('Besucht! Der Spot ist jetzt bei euren Spots, nicht mehr in den Favoriten', 4000), 400);
   else if (d.pub && !d.offen && !d.pubBy) setTimeout(() => toast('Geteilt – erscheint gleich auf der öffentlichen Karte'), 400);
@@ -2223,7 +2251,18 @@ const num10 = v => Math.max(0, Math.min(10, Number(v) || 0));
 function ortAus(id, x) {
   if (!x || !finite(x.lat) || !finite(x.lng)) return null;
   const r = x.r || {};
-  return { id, lat: x.lat, lng: x.lng, name: String(x.name || 'Ohne Namen').slice(0, 80), address: String(x.address || '').slice(0, 200), n: Math.max(0, Number(x.n) || 0), r: { g: num10(r.g), a: num10(r.a), u: num10(r.u) } };
+  return { id, lat: x.lat, lng: x.lng, name: String(x.name || 'Ohne Namen').slice(0, 80), address: String(x.address || '').slice(0, 200), n: Math.max(0, Number(x.n) || 0), r: { g: num10(r.g), a: num10(r.a), u: num10(r.u) },
+    zeit: { jz: zeitAgg(x.jzN, x.jzG, 4), tz: zeitAgg(x.tzN, x.tzG, 6) } };
+}
+const zeitAgg = (N, G, n) => Array.from({ length: n }, (_, i) => ({ n: Math.max(0, Number(Array.isArray(N) ? N[i] : 0) || 0), g: num10(Array.isArray(G) ? G[i] : 0) }));
+// Beste Besuchszeit: höchste Ø-Note je Jahres-/Tageszeit (bei Gleichstand die mit mehr Bewertungen)
+function besteZeitHtml(o) {
+  if (!o.zeit) return '';
+  const best = k => { let b = -1; o.zeit[k].forEach((x, i) => { if (x.n && (b < 0 || x.g > o.zeit[k][b].g || (x.g === o.zeit[k][b].g && x.n > o.zeit[k][b].n))) b = i; }); return b; };
+  const teile = ['jz', 'tz'].map(k => { const i = best(k); return i < 0 ? '' : `<span class="badge">${zico(ZEITEN[k].liste[i][0])} ${ZEITEN[k].liste[i][1]} · Ø ${fmtR(o.zeit[k][i].g)}</span>`; }).join('');
+  if (!teile) return '';
+  const m = o.zeit.jz.reduce((a, x) => a + x.n, 0);
+  return `<h3>Beste Besuchszeit</h3><div class="zeitchips" style="margin-top:0">${teile}</div><p class="small mut" style="margin:6px 0 0">Aus ${m} ${m === 1 ? 'Bewertung' : 'Bewertungen'} mit Zeitangabe – je mehr, desto genauer.</p>`;
 }
 // Herzfarbe nach Durchschnitt: schlecht = dunkles Burgunder, gut = Rosa; ohne Bewertung = Haut
 const HERZ_STUFEN = [[0, [74, 15, 36]], [5, [138, 35, 70]], [7.5, [214, 74, 120]], [10, [255, 158, 190]]];
@@ -2333,14 +2372,14 @@ async function profil(uid) {
 const pAv = (p, cls) => okPhoto(p.photo) ? `<span class="av ${cls}"><img src="${p.photo}" alt=""></span>` : `<span class="av ${cls}">${esc([...p.kurz][0] || '?')}</span>`;
 function eintragAus(d) {
   const x = d.data() || {}, r = x.r || {};
-  return { id: d.id, ort: String(x.ort || ''), uid: String(x.uid || ''), name: String(x.name || '').slice(0, 80), desc: String(x.desc || '').slice(0, 1000), r: { g: clampR(r.g), a: clampR(r.a), u: clampR(r.u) }, createdAt: x.createdAt, updatedAt: x.updatedAt };
+  return { id: d.id, ort: String(x.ort || ''), uid: String(x.uid || ''), name: String(x.name || '').slice(0, 80), desc: String(x.desc || '').slice(0, 1000), r: { g: clampR(r.g), a: clampR(r.a), u: clampR(r.u) }, jz: zeitOk('jz', x.jz), tz: zeitOk('tz', x.tz), createdAt: x.createdAt, updatedAt: x.updatedAt };
 }
 async function revHtml(e, ortName) {
   const p = await profil(e.uid), mine = e.uid === me.uid;
   const when = fmtDate(e.updatedAt) || fmtDate(e.createdAt);
   return `<div class="rev"><div class="rev-h"><button class="who" data-act="nutzer-open" data-id="${esc(e.uid)}">${pAv(p, 'xs')}<span>${esc(p.kurz)}${mine ? ' (du)' : ''}<small>${esc(when)}</small></span></button>${stars('g', e.r.g)}</div>
     ${ortName !== undefined ? `<button class="linkbtn" data-act="ort-open" data-id="${esc(e.ort)}" style="padding:2px 0;min-height:36px">${esc(ortName || e.name)}</button>` : (e.name ? `<b class="rev-t">${esc(e.name)}</b>` : '')}
-    <p class="small mut rev-r">Gesamt ${e.r.g}/10 · Ambiente ${e.r.a}/10 · Ungestört ${e.r.u}/10</p>
+    <p class="small mut rev-r">Gesamt ${e.r.g}/10 · Ambiente ${e.r.a}/10 · Ungestört ${e.r.u}/10${[['jz', e.jz], ['tz', e.tz]].map(([k, v]) => zeitOk(k, v) !== null ? ' · ' + ZEITEN[k].liste[v][1] : '').join('')}</p>
     ${e.desc ? `<p class="desc" style="margin:6px 0">${esc(e.desc)}</p>` : ''}
     ${mine ? '' : `<button class="linkbtn rev-m" data-act="melden" data-ort="${esc(e.ort)}" data-eid="${esc(e.id)}">${ico('flag')} Melden</button>`}</div>`;
 }
@@ -2352,6 +2391,7 @@ async function showOrt(oid, keepView) {
   open(`<div id="ortBild"></div><div class="head"><span class="av herzav">${herzHtml(o, 64)}</span><div><h2>${esc(o.name)}</h2><p class="addr">${esc(o.address || 'Keine Adresse')}</p></div>${merkHtml('ort:' + o.id)}</div>
     <div class="score"><b>${o.r.g ? fmtR(o.r.g) : '–'}</b><div>${stars('g', Math.round(o.r.g))}<small>Durchschnitt aus ${o.n} ${o.n === 1 ? 'Bewertung' : 'Bewertungen'}</small></div></div>
     ${CATS.slice(1).map(([k, l]) => `<div class="rate"><span>${l}</span><span class="r">${stars(k, Math.round(o.r[k]))}<span class="n">${o.r[k] ? fmtR(o.r[k]) : '–'}</span></span></div>`).join('')}
+    ${besteZeitHtml(o)}
     ${navHtml(o.lat, o.lng, o.name)}
     <h3>Bewertungen</h3><div id="revs"><p class="hint">Lade…</p></div>
     <h3>Foto</h3>
@@ -2510,13 +2550,12 @@ document.addEventListener('click', e => {
   else if (a === 'besucht') {
     const p = pins.get(b.dataset.id); if (!p) return;
     open('', 'form'); openId = null;
-    draft = { id: p.id, name: p.name, desc: p.desc, address: p.address, autoAddr: '', lat: p.lat, lng: p.lng, photo: p.photo, r: { g: 0, a: 0, u: 0 }, pub: false, pubBy: '', offen: false, wasOffen: true, jz: p.jz, tz: p.tz };
+    draft = { id: p.id, name: p.name, desc: p.desc, address: p.address, autoAddr: '', lat: p.lat, lng: p.lng, photo: p.photo, r: { g: 0, a: 0, u: 0 }, pub: false, pubBy: '', offen: false, wasOffen: true, ...zeitJetzt() };
     showForm();
     toast('Wie war’s? Bewerte den Ort und speichere', 3000);
   }
   else if (a === 'wish') toggleWish();
   else if (a === 'export') datenExport();
-  else if (a === 'zeit-set') zeitSetzen(b.dataset.zk, +b.dataset.i);
   else if (a === 'zeit-weg') zeitSetzen(b.dataset.zk, null);
   else if (a === 'intro-weiter') { introI++; introZeigen(); }
   else if (a === 'intro-zu') introZu();
@@ -2559,7 +2598,7 @@ document.addEventListener('submit', e => {
 document.addEventListener('change', async e => {
   if (e.target.id === 'ortFotoIn') { ortFotoSenden(e.target); return; }
   if (e.target.id === 'galIn') { galSenden(e.target); return; }
-  if (e.target.id === 'fOffen') { const f = $('#pf'); if (f) f.classList.toggle('offen', e.target.checked); if (draft) draft.offen = e.target.checked; return; }
+  if (e.target.id === 'fOffen') { const f = $('#pf'); if (f) f.classList.toggle('offen', e.target.checked); if (draft) { draft.offen = e.target.checked; if (!draft.offen) { const j = zeitJetzt(); if (draft.jz == null) zeitSetzen('jz', j.jz); if (draft.tz == null) zeitSetzen('tz', j.tz); } } return; }
   if (e.target.id === 'pushTog') { if (e.target.checked) pushAn(e.target); else pushAus(); return; }
   if (e.target.id === 'sugTog') {
     SUG.show = e.target.checked; LS.set('spots.sugShow', SUG.show);
@@ -2577,12 +2616,7 @@ document.addEventListener('change', async e => {
   try { syncDraft(); draft.photo = await toThumb(f); showForm(); } catch (er) { toast(er.message); }
 });
 document.addEventListener('input', e => {
-  if (e.target.classList && e.target.classList.contains('zeitslider')) { zeitSetzen(e.target.dataset.zk, +e.target.value); return; }
-});
-document.addEventListener('pointerup', e => { // Tippen auf den blassen Regler übernimmt auch den mittleren Wert
-  const r = e.target; if (r.classList && r.classList.contains('zeitslider') && r.classList.contains('leer')) setTimeout(() => zeitSetzen(r.dataset.zk, +r.value), 0);
-}, true);
-document.addEventListener('input', e => {
+
   if (e.target.id === 'lq') {
     listQuery = e.target.value; listLimit = LIST_STEP;
     const el = $('#lres'); if (el) el.innerHTML = listBodyHtml();
