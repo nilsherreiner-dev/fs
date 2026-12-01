@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="GS">
-<meta name="app-version" content="2026.11.30-41">
+<meta name="app-version" content="2026.12.01-42">
 <meta name="theme-color" content="#1c1016">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -88,6 +88,8 @@ input[hidden]{display:none!important}
 .me{width:18px;height:18px;border-radius:50%;background:#2f80ff;border:3px solid #fff;box-shadow:0 0 0 6px rgba(47,128,255,.22)}
 
 #cross{position:absolute;left:50%;top:50%;width:48px;height:58px;margin:-58px 0 0 -24px;z-index:600;pointer-events:none;display:none}
+.snlabel{pointer-events:none}
+.snlabel span{position:absolute;left:0;top:0;white-space:nowrap;font:700 12px/1 'DM Sans',system-ui,sans-serif;letter-spacing:.01em;color:#f6e9e4;text-shadow:0 0 3px #1c1016,0 0 6px #1c1016,0 1px 2px #000;transform-origin:center}
 #placeHint{position:absolute;top:calc(env(safe-area-inset-top) + 30px);left:50%;transform:translateX(-50%);z-index:600;display:none;font-weight:500}
 #placeBar{position:absolute;left:14px;right:14px;bottom:calc(var(--sb) + 14px);z-index:600;display:none;gap:10px;max-width:520px;margin:0 auto}
 #placeBar .btn{flex:1;box-shadow:var(--sh)}
@@ -543,6 +545,7 @@ const finite = v => typeof v === 'number' && isFinite(v);
 
 let map, tiles, meMarker = null, fs = null, unsub = null, userEmail = '', updatePending = null;
 let mode = '', openId = null, draft = null, placing = null, results = [], firstSnap = true;
+const SN = { tiles: new Map(), layer: null, circle: null, aktiv: '', req: 0, t: 0, R: 100 };
 const pins = new Map(), markers = new Map();
 let setupM = 'login', registering = false, me = { uid: '', profile: undefined }, profUnsub = null, pdraft = null, profPrompted = false;
 const isLegacy = () => !!me.uid && LEGACY_UIDS.includes(me.uid);
@@ -566,11 +569,13 @@ function setStatus(txt, state) {
   $('#dot').className = 'dot' + (state ? ' ' + state : '');
 }
 function open(html, m) {
+  if (SN.aktiv === 'suche' && m !== 'form') strassenWeg();
   mode = m; $('#sb').innerHTML = html;
   $('#sheet').classList.add('on'); $('#scrim').classList.add('on');
   $('#sheet').scrollTop = 0;
 }
 function closeSheet() {
+  if (SN.aktiv === 'suche') strassenWeg();
   mode = ''; openId = null; draft = null; pdraft = null;
   $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on');
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -1554,16 +1559,100 @@ function confirmBox(title, text, yesLabel, act, id) {
     <div class="row-btns"><button class="btn" data-act="${id ? 'back' : 'close'}" ${id ? `data-id="${esc(id)}"` : ''}>Abbrechen</button><button class="btn primary" style="background:#e5484d" data-act="${act}" ${id ? `data-id="${esc(id)}"` : ''}>${esc(yesLabel)}</button></div>`, 'confirm');
 }
 
+/* ---------- Straßennamen im Umkreis (nur beim Setzen eines Spots und nach einer Adresssuche) ---------- */
+async function snKachel(x, y, z) {
+  const key = x + '/' + y; if (SN.tiles.has(key)) return SN.tiles.get(key);
+  const prom = (async () => {
+    try {
+      const VTM = await import('./lib/vt.js');
+      if (!SUG.tj) SUG.tj = await (await fetch('https://tiles.openfreemap.org/planet')).json();
+      const r = await fetch(SUG.tj.tiles[0].replace('{z}', z).replace('{x}', x).replace('{y}', y));
+      if (!r.ok) return [];
+      const t = new VTM.VectorTile(new VTM.Pbf(await r.arrayBuffer())), l = t.layers.transportation_name, out = [];
+      if (l) for (let i = 0; i < l.length; i++) {
+        const f = l.feature(i), name = String(f.properties['name:de'] || f.properties.name || '').trim();
+        if (!name || f.type !== 2) continue;
+        const g = f.toGeoJSON(x, y, z).geometry;
+        out.push({ name: name.slice(0, 40), lines: g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [] });
+      }
+      return out;
+    } catch { return []; }
+  })();
+  SN.tiles.set(key, prom); if (SN.tiles.size > 80) SN.tiles.delete(SN.tiles.keys().next().value);
+  return prom;
+}
+function snFinden(feats, lat, lng) {
+  const k = Math.cos(lat * Math.PI / 180), M = 111320;
+  const xy = ([lo, la]) => [(lo - lng) * k * M, (la - lat) * M];
+  const best = new Map();
+  for (const f of feats) for (const line of f.lines) for (let i = 1; i < line.length; i++) {
+    const a = xy(line[i - 1]), b = xy(line[i]), dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; if (!L2) continue;
+    const t = Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / L2)), px = a[0] + t * dx, py = a[1] + t * dy, d = Math.hypot(px, py);
+    if (d > SN.R) continue;
+    const alt = best.get(f.name); if (alt && alt.d <= d) continue;
+    let deg = Math.atan2(-dy, dx) * 180 / Math.PI; if (deg > 90) deg -= 180; if (deg < -90) deg += 180;
+    const len = Math.sqrt(L2), ux = dx / len, uy = dy / len;
+    // Kandidaten entlang der Straße – der erste freie Platz gewinnt (siehe snPlatzieren)
+    const pos = [0, 45, -45, 85, -85, 125, -125].map(o => [px + ux * o, py + uy * o]).filter(([x, y]) => Math.hypot(x, y) <= SN.R + 15)
+      .map(([x, y]) => ({ lat: lat + y / M, lng: lng + x / (k * M) }));
+    best.set(f.name, { name: f.name, d, deg, pos });
+  }
+  return [...best.values()].sort((p, q) => p.d - q.d).slice(0, 8);
+}
+function snPlatzieren(found) {
+  const c = map.latLngToContainerPoint(map.getCenter()), boxes = [{ x0: c.x - 28, x1: c.x + 28, y0: c.y - 66, y1: c.y + 8 }], out = [];
+  for (const s of found) {
+    const w = s.name.length * 6.8 + 8, h = 15, r = s.deg * Math.PI / 180, hx = Math.abs(Math.cos(r)) * w / 2 + Math.abs(Math.sin(r)) * h / 2, hy = Math.abs(Math.sin(r)) * w / 2 + Math.abs(Math.cos(r)) * h / 2;
+    for (const p of s.pos) {
+      const q = map.latLngToContainerPoint(p), b = { x0: q.x - hx, x1: q.x + hx, y0: q.y - hy, y1: q.y + hy };
+      if (boxes.some(o => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)) continue;
+      boxes.push(b); out.push({ ...s, lat: p.lat, lng: p.lng }); break;
+    }
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+async function strassenZeigen(lat, lng, quelle) {
+  if (!map) return;
+  SN.aktiv = quelle; const req = ++SN.req;
+  if (!SN.circle) SN.circle = L.circle([lat, lng], { radius: SN.R, color: '#f2b8c8', weight: 1.5, opacity: .8, dashArray: '4 6', fillColor: '#f2b8c8', fillOpacity: .06, interactive: false }).addTo(map);
+  else SN.circle.setLatLng([lat, lng]);
+  const z = 14, n = 2 ** z, fx = (lng + 180) / 360 * n, fy = (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n;
+  const tiles = new Set(); for (const ox of [-.12, 0, .12]) for (const oy of [-.12, 0, .12]) tiles.add(Math.floor(fx + ox) + '/' + Math.floor(fy + oy)); // ~150 m Rand
+  const feats = (await Promise.all([...tiles].map(t => { const [x, y] = t.split('/').map(Number); return snKachel(x, y, z); }))).flat();
+  if (req !== SN.req || !SN.aktiv) return;
+  const found = snFinden(feats, lat, lng);
+  if (!SN.layer) SN.layer = L.layerGroup().addTo(map); else SN.layer.clearLayers();
+  for (const s of snPlatzieren(found)) L.marker([s.lat, s.lng], { interactive: false, keyboard: false, zIndexOffset: 900, icon: L.divIcon({ className: 'snlabel', html: `<span style="transform:translate(-50%,-50%) rotate(${s.deg.toFixed(1)}deg)">${esc(s.name)}</span>`, iconSize: [0, 0] }) }).addTo(SN.layer);
+  const h = $('#placeHint');
+  if (h && quelle === 'platzieren') h.textContent = found.length && found[0].d <= 35 ? found[0].name : 'Karte verschieben, bis die Nadel sitzt';
+}
+function strassenWeg() {
+  SN.aktiv = ''; SN.req++; clearTimeout(SN.t);
+  if (SN.layer) { SN.layer.remove(); SN.layer = null; }
+  if (SN.circle) { SN.circle.remove(); SN.circle = null; }
+  const h = $('#placeHint'); if (h) h.textContent = 'Karte verschieben, bis die Nadel sitzt';
+}
+function snBeimSchieben() {
+  if (SN.aktiv !== 'platzieren') return;
+  const c = map.getCenter(); if (SN.circle) SN.circle.setLatLng(c);
+  if (SN.layer) SN.layer.clearLayers();
+  clearTimeout(SN.t); SN.t = setTimeout(() => { if (SN.aktiv === 'platzieren') { const m = map.getCenter(); strassenZeigen(m.lat, m.lng, 'platzieren'); } }, 160);
+}
+
 /* ---------- Placement mode ---------- */
 function startPlacing(done, cancel, at) {
   $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on');
   if (at) map.setView(at, Math.max(map.getZoom(), 16));
   document.body.classList.add('placing');
   placing = { done, cancel };
+  strassenWeg(); const c = map.getCenter(); strassenZeigen(c.lat, c.lng, 'platzieren');
+  map.off('move', snBeimSchieben); map.on('move', snBeimSchieben);
 }
 function endPlacing(ok) {
   const p = placing; placing = null;
   document.body.classList.remove('placing');
+  map.off('move', snBeimSchieben); strassenWeg();
   if (!p) return;
   if (ok) { const c = map.getCenter(); p.done(c.lat, c.lng); } else if (p.cancel) p.cancel();
 }
@@ -2491,6 +2580,7 @@ document.addEventListener('click', e => {
     const r = results[+b.dataset.i]; if (!r) return;
     const lat = +r.lat, lng = +r.lon;
     map.setView([lat, lng], 17); newDraft(lat, lng, fmtAddr(r));
+    strassenZeigen(lat, lng, 'suche'); // Orientierung, bis der Spot gespeichert oder das Formular geschlossen ist
   }
   else if (a === 'me') locate().then(ll => { showMe(ll); map.flyTo(ll, Math.max(map.getZoom(), 15)); }).catch(er => toast(er.message, 5000));
   else if (a === 'fit') fitAll();
