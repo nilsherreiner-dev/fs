@@ -6,7 +6,7 @@
 const { VectorTile } = require('@mapbox/vector-tile');
 const Pbf = require('pbf');
 
-const ZONE_M = 200, Z = 14;
+const ZONE_M = 200, ZONE_PRIVAT_M = 100, Z = 14; // öffentlich teilen: 200 m, Spots überhaupt (auch privat): 100 m
 const POI = new Set(['school', 'kindergarten', 'childcare', 'playground']);
 const FLAECHE = new Set(['school', 'kindergarten', 'playground']);
 const TYP = { school: 'Schule', kindergarten: 'Kita', childcare: 'Kita', playground: 'Spielplatz' };
@@ -58,10 +58,10 @@ function abstand(geo, lat, lng) {
   }
 }
 /* null = frei; sonst { typ: 'Schule' | 'Kita' | 'Spielplatz', name, m } (nächste Fundstelle) */
-async function sperrzone(lat, lng, holen = fetch) {
-  const feats = (await Promise.all(kachelnUm(lat, lng, ZONE_M).map(([x, y]) => kachel(x, y, holen)))).flat();
+async function sperrzone(lat, lng, holen = fetch, radius = ZONE_M) {
+  const feats = (await Promise.all(kachelnUm(lat, lng, radius).map(([x, y]) => kachel(x, y, holen)))).flat();
   let best = null;
-  for (const f of feats) { const m = abstand(f.geo, lat, lng); if (m <= ZONE_M && (!best || m < best.m)) best = { typ: TYP[f.typ], name: f.name.slice(0, 80), m: Math.round(m) }; }
+  for (const f of feats) { const m = abstand(f.geo, lat, lng); if (m <= radius && (!best || m < best.m)) best = { typ: TYP[f.typ], name: f.name.slice(0, 80), m: Math.round(m) }; }
   return best;
 }
-module.exports = { sperrzone, abstand, kachelnUm, ZONE_M, _kachel: kachel, _cache: cache, _reset: () => { tj = null; cache.clear(); } };
+module.exports = { sperrzone, abstand, kachelnUm, ZONE_M, ZONE_PRIVAT_M, _kachel: kachel, _cache: cache, _reset: () => { tj = null; cache.clear(); } };

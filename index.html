@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="GS">
-<meta name="app-version" content="2026.12.03-45">
+<meta name="app-version" content="2026.12.03-46">
 <meta name="theme-color" content="#1c1016">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -970,14 +970,13 @@ async function formUmgebung(d) {
   const nh = $('#natHint');
   if (nh) nh.innerHTML = d.umg.schutz ? `<div class="natur">${ico('leaf')}<p><b>${esc(d.umg.schutz.name || 'Schutzgebiet')}</b> – ${/national/i.test(d.umg.schutz.klasse) ? 'Nationalpark' : 'Naturschutzgebiet'}. Bitte auf den Wegen bleiben, nichts zurücklassen und die Regeln vor Ort beachten (oft Betretungs- und Hundeverbote, kein Feuer).</p></div>` : '';
   const pb = $('#fPub'), ph = $('#pubHint'), zh = $('#zoneHint'), sv = $('#pf button[type="submit"]');
-  if (d.umg.zone) {
+  if (d.umg.zone) { // bis 200 m: nicht öffentlich teilbar; bis 100 m: gar kein Spot
     if (pb) { pb.checked = false; d.pub = false; pb.disabled = true; }
-    if (ph) ph.textContent = '';
-    if (zh) zh.textContent = zoneText(d.umg.zone);
-    if (sv) sv.disabled = true;
+    if (d.umg.zone.m <= ZONE_PRIVAT_M) { if (ph) ph.textContent = ''; if (zh) zh.textContent = zoneText(d.umg.zone); if (sv) sv.disabled = true; }
+    else if (ph) ph.textContent = sperreText({ art: 'zone', ...d.umg.zone });
   }
 }
-const zoneText = z => `Hier geht kein Spot: ${z.m} m bis zu ${ZONE_ART[z.typ] || 'einer Schule, Kita oder einem Spielplatz'}${z.name ? ' („' + String(z.name).slice(0, 80) + '“)' : ''}. Im Umkreis von 200 m um Schulen, Kitas und Spielplätze sind keine Spots erlaubt – auch keine privaten. Verschieb die Position oder brich ab.`;
+const zoneText = z => `Hier geht kein Spot: ${z.m} m bis zu ${ZONE_ART[z.typ] || 'einer Schule, Kita oder einem Spielplatz'}${z.name ? ' („' + String(z.name).slice(0, 80) + '“)' : ''}. Im Umkreis von 100 m um Schulen, Kitas und Spielplätze sind keine Spots erlaubt, auch keine privaten. Verschieb die Position oder brich ab.`;
 function syncDraft() {
   if (!draft || !$('#pf')) return;
   draft.name = $('#fName').value.trim();
@@ -1008,7 +1007,7 @@ function showProfile(id, keepView) {
   const r = p.r || {};
   const when = fmtDate(p.updatedAt) || fmtDate(p.createdAt);
   open(`<div class="head">${avatar(p)}<div><h2>${esc(p.name)}</h2><p class="addr">${esc(p.address || 'Keine Adresse')}</p></div></div>
-    ${p.zone ? `<div class="sperre"><span class="badge warn">Sperrzone</span><p class="small">${esc(`Liegt ${Number(p.zone.m) || 0} m von ${ZONE_ART[p.zone.typ] || 'einer Schule, Kita oder einem Spielplatz'} entfernt. Im Umkreis von 200 m sind keine Spots erlaubt – bitte verschieben oder löschen.`)}</p></div>` : ''}
+    ${p.zone ? `<div class="sperre"><span class="badge warn">Sperrzone</span><p class="small">${esc(`Liegt ${Number(p.zone.m) || 0} m von ${ZONE_ART[p.zone.typ] || 'einer Schule, Kita oder einem Spielplatz'} entfernt. Im Umkreis von 100 m sind keine Spots erlaubt – bitte verschieben oder löschen.`)}</p></div>` : ''}
     ${p.pub && p.sperre ? `<div class="sperre"><span class="badge warn">${ico('globe')} Nicht öffentlich</span><p class="small">${esc(sperreText(p.sperre))}</p></div>` : p.pub ? `<span class="badge">${ico('globe')} Öffentlich geteilt${p.pub !== me.uid ? ' (von einem Mitglied)' : ''}</span>` : ''}
     ${p.offen ? `<span class="badge wish">${ico('heart')} Favorit · noch nicht besucht</span>
     <button class="btn primary wide besucht" data-act="besucht" data-id="${esc(p.id)}">Wir waren da – jetzt bewerten</button>` : `<div class="score"><b>${clampR(r.g)}</b><div>${stars('g', clampR(r.g))}<small>Gesamt von 10</small></div></div>
@@ -1689,7 +1688,7 @@ async function snKachel(x, y, z) {
   SN.tiles.set(key, prom); if (SN.tiles.size > 80) SN.tiles.delete(SN.tiles.keys().next().value);
   return prom;
 }
-const ZONE_POI = new Set(['school', 'kindergarten', 'childcare', 'playground']), ZONE_FL = new Set(['school', 'kindergarten', 'playground']), ZONE_M = 200;
+const ZONE_POI = new Set(['school', 'kindergarten', 'childcare', 'playground']), ZONE_FL = new Set(['school', 'kindergarten', 'playground']), ZONE_M = 200, ZONE_PRIVAT_M = 100; // öffentlich: 200 m, überhaupt: 100 m
 const ZONE_TYP = { school: 'Schule', kindergarten: 'Kita', childcare: 'Kita', playground: 'Spielplatz' };
 const SCHUTZ_RE = /naturschutz|nature_reserve|national_?park|nationalpark|wildnis|biosph/i; // nicht: Landschaftsschutzgebiet (zu großflächig, kein Wegegebot)
 // Abstand in Metern vom Punkt zu einer GeoJSON-Geometrie (0 = innerhalb der Fläche) – wie in functions/geo.js
@@ -1769,9 +1768,11 @@ async function strassenZeigen(lat, lng, quelle) {
   if (quelle === 'platzieren') { // Sperrzone (Schule, Kita, Spielplatz) gleich beim Schieben zeigen
     let u = null; try { u = await umgebung(lat, lng); } catch {}
     if (req !== SN.req || SN.aktiv !== 'platzieren') return;
-    SN.zone = u && u.zone ? u.zone : null;
+    const z = u && u.zone ? u.zone : null;
+    SN.zone = z && z.m <= ZONE_PRIVAT_M ? z : null;
     document.body.classList.toggle('sperrzone', !!SN.zone);
-    if (h && SN.zone) h.textContent = `Sperrzone: ${SN.zone.typ || 'Kita'} in ${SN.zone.m} m`;
+    if (h && SN.zone) h.textContent = `Sperrzone: ${z.typ || 'Kita'} in ${z.m} m`;
+    else if (h && z) h.textContent = `${z.typ || 'Kita'} in ${z.m} m – nur privat möglich`;
   }
 }
 function strassenWeg() {
@@ -1805,7 +1806,7 @@ function startPlacing(done, cancel, at) {
   map.off('move zoom', snBeimSchieben); map.on('move zoom', snBeimSchieben);
 }
 function endPlacing(ok) {
-  if (ok && SN.zone) { toast(`Hier geht kein Spot: ${SN.zone.m} m bis zu ${ZONE_ART[SN.zone.typ] || 'einer Kita'}. Im Umkreis von 200 m um Schulen, Kitas und Spielplätze sind keine Spots erlaubt.`, 5000); return; }
+  if (ok && SN.zone) { toast(`Hier geht kein Spot: ${SN.zone.m} m bis zu ${ZONE_ART[SN.zone.typ] || 'einer Kita'}. Im Umkreis von 100 m um Schulen, Kitas und Spielplätze sind keine Spots erlaubt.`, 5000); return; }
   const p = placing; placing = null;
   document.body.classList.remove('placing');
   map.off('move zoom', snBeimSchieben); strassenWeg();
@@ -2437,7 +2438,7 @@ async function savePin() {
   const key = d.lat.toFixed(5) + ',' + d.lng.toFixed(5);
   if (!d.umg || d.umgKey !== key) { d.umgKey = key; try { d.umg = await Promise.race([umgebung(d.lat, d.lng), new Promise(r => setTimeout(() => r(null), 5000))]); } catch { d.umg = null; } }
   if (draft !== d) return;
-  if (d.umg && d.umg.zone) { const zh = $('#zoneHint'); if (zh) { zh.textContent = zoneText(d.umg.zone); if (zh.scrollIntoView) zh.scrollIntoView({ block: 'center', behavior: 'smooth' }); } toast('In einer Sperrzone kann kein Spot gespeichert werden', 4500); return; }
+  if (d.umg && d.umg.zone && d.umg.zone.m <= ZONE_PRIVAT_M) { const zh = $('#zoneHint'); if (zh) { zh.textContent = zoneText(d.umg.zone); if (zh.scrollIntoView) zh.scrollIntoView({ block: 'center', behavior: 'smooth' }); } toast('In einer Sperrzone kann kein Spot gespeichert werden', 4500); return; }
   if (!d.name) { toast('Bitte gib dem Spot einen Namen'); $('#fName').focus(); return; }
   if (!d.offen) { // besuchte Spots: in jeder Kategorie mindestens ein ganzer Stern (= 2 von 10)
     const fehlt = CATS.filter(([k]) => clampR(d.r[k]) < 2);

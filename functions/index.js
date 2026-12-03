@@ -19,7 +19,7 @@ const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestor
 const { getAuth } = require('firebase-admin/auth');
 const webpush = require('web-push');
 const { gsWortfilter } = require('./wortfilter');
-const { sperrzone } = require('./geo');
+const { sperrzone, ZONE_PRIVAT_M } = require('./geo');
 const crypto = require('crypto');
 
 initializeApp();
@@ -336,10 +336,10 @@ exports.spotGeaendert = onDocumentWritten('karten/{kid}/pins/{pid}', async event
     const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k])));
     if (keys.size && [...keys].every(k => k === 'pubSperre' || k === 'zone')) return;
   }
-  // Sperrzone gilt für alle Spots (auch private): beim Anlegen oder Verschieben prüfen und am Spot vermerken
+  // Sperrzone 100 m gilt für alle Spots (auch private) und wird am Spot vermerkt; fürs öffentliche Teilen gelten 200 m (spotSync)
   if (a && finite(a.lat) && finite(a.lng)) { // Kacheln sind zwischengespeichert, die Prüfung ist billig
     let z = null;
-    try { const t = await sperrzone(a.lat, a.lng); if (t) z = { typ: t.typ, name: t.name, m: t.m }; } catch (e) { logger.warn('Sperrzone (privat) nicht prüfbar', e.message); z = undefined; }
+    try { const t = await sperrzone(a.lat, a.lng, fetch, ZONE_PRIVAT_M); if (t) z = { typ: t.typ, name: t.name, m: t.m }; } catch (e) { logger.warn('Sperrzone (privat) nicht prüfbar', e.message); z = undefined; }
     if (z !== undefined && JSON.stringify(a.zone || null) !== JSON.stringify(z)) {
       try { await db.doc(`karten/${event.params.kid}/pins/${event.params.pid}`).update({ zone: z || FieldValue.delete() }); } catch (e) { if (e.code !== 5) throw e; }
     }
