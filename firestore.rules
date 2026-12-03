@@ -128,6 +128,15 @@ service cloud.firestore {
     match /einstellungen/{doc} {
       allow read, write: if isAdmin();
     }
+    // Fernschalter für die App (z. B. Adresssuche aus/umstellen ohne Update) – alle lesen, nur Admin schreibt
+    match /konfig/{doc} {
+      allow read: if true;
+      allow write: if isAdmin() && doc == 'app'
+        && request.resource.data.keys().hasOnly(['suche', 'dienst'])
+        && (!('suche' in request.resource.data) || request.resource.data.suche is bool)
+        && (!('dienst' in request.resource.data) || (request.resource.data.dienst is string && request.resource.data.dienst.size() <= 200
+            && (request.resource.data.dienst == '' || request.resource.data.dienst.matches('https://[A-Za-z0-9.-]+(/[A-Za-z0-9_./-]*)?'))));
+    }
     match /einladungen/{code} {
       allow get: if true;
       allow list: if isAdmin();
@@ -253,6 +262,13 @@ service cloud.firestore {
           && request.resource.data.keys.auth is string && request.resource.data.keys.auth.size() <= 100
           && request.resource.data.geraet is string && request.resource.data.geraet.size() <= 20
           && request.resource.data.createdAt == request.time;
+      }
+
+      // Blockierte Personen (nur für einen selbst): deren Bewertungen und Orte blendet die App aus
+      match /blockiert/{bid} {
+        allow read, delete: if signedIn() && uid == request.auth.uid;
+        allow create: if aktiv() && uid == request.auth.uid && bid != uid && bid.size() <= 128
+          && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
       }
 
       // Liste der eigenen Karten (nur für einen selbst)

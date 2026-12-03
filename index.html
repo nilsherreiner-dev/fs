@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="GS">
-<meta name="app-version" content="2026.12.01-42">
+<meta name="app-version" content="2026.12.03-43">
 <meta name="theme-color" content="#1c1016">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -316,6 +316,14 @@ body.pubon #pubFilt{opacity:1;transform:none;pointer-events:auto}
 .av.xs{width:36px;height:36px;font-size:14px;border-width:2px;box-shadow:none}
 .badge{display:inline-flex;align-items:center;gap:6px;background:var(--field);border-radius:999px;padding:6px 12px;font-size:14px;font-weight:700;margin:10px 0 0}
 .badge svg{width:16px;height:16px}
+.natur{display:flex;gap:10px;align-items:flex-start;background:rgba(120,170,120,.12);border-radius:14px;padding:10px 12px;margin:8px 0 4px}
+.natur svg{flex:none;width:22px;height:22px;margin-top:2px;stroke:#9cc79a}
+.natur p{margin:0;font-size:14px;line-height:1.4}
+.pubchk:has(input:disabled){opacity:.6}
+.pubhint{margin:6px 2px 0;color:#f2b8c8}.pubhint:empty{display:none}
+.sperre{margin:10px 0 0}.sperre p{margin:6px 2px 0;color:var(--mut)}
+.badge.warn{background:rgba(242,184,200,.14);color:#f2b8c8}
+.rev-acts{display:flex;gap:14px}
 .form label.chk.pubchk{background:var(--field);border-radius:14px;padding:12px 14px;margin:16px 0 4px}
 .rev{border-top:1px solid var(--line);padding:12px 0 4px}
 .rev-h{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -522,6 +530,8 @@ const IC = {
   route: '<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/>',
   flag: '<path d="M5 21V4M5 4h12l-2.5 4 2.5 4H5"/>',
+  leaf: '<path d="M5 19c0-8 5-13 14-14-.5 9-5.5 14-13 14M5 19c3-4 6-6.5 9-8"/>',
+  block: '<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>',
   camera: '<path d="M4 8h3l1.6-2.4h6.8L17 8h3v11H4z"/><circle cx="12" cy="13.2" r="3.4"/>',
   cog: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   download: '<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>',
@@ -784,13 +794,29 @@ function fmtAddr(j) {
   const first = street || (j && j.name) || '';
   return [first, city].filter(Boolean).join(', ') || (j && j.display_name) || '';
 }
+/* Fernschalter (konfig/app): Adresssuche aus- oder auf einen anderen Nominatim-kompatiblen Dienst umstellen – ohne Update (OSMF-Vorgabe) */
+const KONFIG = { suche: true, dienst: 'https://nominatim.openstreetmap.org' };
+function konfigLaden() {
+  if (!fs) return;
+  const { F } = fs;
+  try {
+    F.onSnapshot(F.doc(fs.db, 'konfig', 'app'), snap => {
+      const x = snap.exists() ? snap.data() || {} : {};
+      KONFIG.suche = x.suche !== false;
+      KONFIG.dienst = typeof x.dienst === 'string' && /^https:\/\/[a-z0-9.-]+(\/[\w.\/-]*)?$/i.test(x.dienst) ? x.dienst.replace(/\/+$/, '') : 'https://nominatim.openstreetmap.org';
+    }, () => {});
+  } catch {}
+}
+const SUCHE_AUS = 'Die Adresssuche ist gerade abgeschaltet. Setz den Spot über „Auf der Karte wählen“.';
 async function reverseGeo(lat, lng) {
-  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=de`);
+  if (!KONFIG.suche) throw new Error('Adresssuche abgeschaltet');
+  const r = await fetch(`${KONFIG.dienst}/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=de`);
   if (!r.ok) throw new Error('Adressdienst nicht erreichbar');
   return fmtAddr(await r.json());
 }
 async function searchGeo(q, frei) {
-  let u = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&accept-language=de&q=${encodeURIComponent(q)}`;
+  if (!KONFIG.suche) throw new Error(SUCHE_AUS);
+  let u = `${KONFIG.dienst}/search?format=jsonv2&addressdetails=1&limit=6&accept-language=de&q=${encodeURIComponent(q)}`;
   if (!frei && map.getZoom() >= 8) { const b = map.getBounds(); u += `&viewbox=${b.getWest()},${b.getNorth()},${b.getEast()},${b.getSouth()}`; }
   const r = await fetch(u);
   if (!r.ok) throw new Error('Adressdienst nicht erreichbar');
@@ -914,6 +940,7 @@ function showForm() {
     <div class="addrrow"><label>Adresse<input id="fAddr" maxlength="200" value="${esc(d.address)}" placeholder="Adresse wird ermittelt…" autocomplete="off"></label>
       <button type="button" class="btn" data-act="readdr" aria-label="Adresse aus Position neu ermitteln">${ico('refresh')}</button></div>
     <button type="button" class="linkbtn" data-act="move">Position auf der Karte ändern</button>
+    <div id="natHint"></div>
     <label class="chk"><input type="checkbox" id="fOffen"${d.offen ? ' checked' : ''}><span><b>${ico('heart')} Noch nicht besucht</b><br><span class="small mut">Landet in euren Favoriten (Herz oben). Bewerten könnt ihr, sobald ihr da wart.</span></span></label>
     <div class="ratesec"><h3>Bewertung</h3>
     ${CATS.map(([k, l]) => `<div class="rate" data-rk="${k}"><span>${l}</span><span class="r">${stars(k, d.r[k], true)}<span class="n" id="n-${k}">${d.r[k]}/10</span></span></div>`).join('')}
@@ -922,10 +949,25 @@ function showForm() {
     ${zeitHtml('jz', d.jz)}
     ${zeitHtml('tz', d.tz)}
     <p class="small mut" style="margin-top:6px">Pro Kategorie mindestens ein Stern. Linke Sternhälfte = halber Stern. Nochmal auf denselben Wert tippen setzt zurück.</p>
-    <label class="chk pubchk"><input type="checkbox" id="fPub"${d.pub ? ' checked' : ''}><span><b>Auf der öffentlichen Karte teilen</b><br><span class="small mut">Ohne Fotos. Andere sehen von dir nur dein Profilbild und „${esc(kurz(myName()))}“.${d.pubBy && d.pubBy !== me.uid ? ' Ein anderes Mitglied hat diesen Spot geteilt.' : ''}</span></span></label></div>
+    <label class="chk pubchk"><input type="checkbox" id="fPub"${d.pub && !(d.umg && d.umg.zone) ? ' checked' : ''}${d.umg && d.umg.zone ? ' disabled' : ''}><span><b>Auf der öffentlichen Karte teilen</b><br><span class="small mut">Ohne Fotos. Andere sehen von dir nur dein Profilbild und „${esc(kurz(myName()))}“.${d.pubBy && d.pubBy !== me.uid ? ' Ein anderes Mitglied hat diesen Spot geteilt.' : ''}</span></span></label><p class="small pubhint" id="pubHint"></p></div>
     <div class="row-btns"><button type="button" class="btn" data-act="cancel">Abbrechen</button><button type="submit" class="btn primary">Speichern</button></div>
   </form>`, 'form');
   if (!d.address) autoAddress();
+  formUmgebung(d);
+}
+// Schutzgebiet- und Sperrzonen-Hinweis im Formular (Kartendaten von OpenFreeMap, Zoom 14)
+async function formUmgebung(d) {
+  const key = d.lat.toFixed(5) + ',' + d.lng.toFixed(5);
+  if (!d.umg || d.umgKey !== key) { d.umgKey = key; try { d.umg = await umgebung(d.lat, d.lng); } catch { d.umg = null; } }
+  if (draft !== d || mode !== 'form' || !d.umg) return;
+  const nh = $('#natHint');
+  if (nh) nh.innerHTML = d.umg.schutz ? `<div class="natur">${ico('leaf')}<p><b>${esc(d.umg.schutz.name || 'Schutzgebiet')}</b> – ${/national/i.test(d.umg.schutz.klasse) ? 'Nationalpark' : 'Naturschutzgebiet'}. Bitte auf den Wegen bleiben, nichts zurücklassen und die Regeln vor Ort beachten (oft Betretungs- und Hundeverbote, kein Feuer).</p></div>` : '';
+  const pb = $('#fPub'), ph = $('#pubHint');
+  if (d.umg.zone && pb) {
+    if (pb.checked) { pb.checked = false; d.pub = false; }
+    pb.disabled = true;
+    if (ph) ph.textContent = sperreText({ art: 'zone', ...d.umg.zone });
+  }
 }
 function syncDraft() {
   if (!draft || !$('#pf')) return;
@@ -957,7 +999,7 @@ function showProfile(id, keepView) {
   const r = p.r || {};
   const when = fmtDate(p.updatedAt) || fmtDate(p.createdAt);
   open(`<div class="head">${avatar(p)}<div><h2>${esc(p.name)}</h2><p class="addr">${esc(p.address || 'Keine Adresse')}</p></div></div>
-    ${p.pub ? `<span class="badge">${ico('globe')} Öffentlich geteilt${p.pub !== me.uid ? ' (von einem Mitglied)' : ''}</span>` : ''}
+    ${p.pub && p.sperre ? `<div class="sperre"><span class="badge warn">${ico('globe')} Nicht öffentlich</span><p class="small">${esc(sperreText(p.sperre))}</p></div>` : p.pub ? `<span class="badge">${ico('globe')} Öffentlich geteilt${p.pub !== me.uid ? ' (von einem Mitglied)' : ''}</span>` : ''}
     ${p.offen ? `<span class="badge wish">${ico('heart')} Favorit · noch nicht besucht</span>
     <button class="btn primary wide besucht" data-act="besucht" data-id="${esc(p.id)}">Wir waren da – jetzt bewerten</button>` : `<div class="score"><b>${clampR(r.g)}</b><div>${stars('g', clampR(r.g))}<small>Gesamt von 10</small></div></div>
     ${CATS.slice(1).map(([k, l]) => `<div class="rate"><span>${l}</span><span class="r">${stars(k, clampR(r[k]))}<span class="n">${clampR(r[k])}/10</span></span></div>`).join('')}`}
@@ -1244,8 +1286,9 @@ async function datenExport() {
     }
     const oeffentlich = (await sicher(async () => docs(await F.getDocs(F.query(F.collection(db, 'oeffentlich'), F.where('uid', '==', uid)))))) || [];
     const fotovorschlaege = (await sicher(async () => docs(await F.getDocs(F.query(F.collection(db, 'ortFotos'), F.where('uid', '==', uid)))))) || [];
+    const blockiert = ((await sicher(async () => docs(await F.getDocs(F.collection(db, 'nutzer', uid, 'blockiert'))))) || []).map(b => ({ id: b.id, seit: b.at }));
     const push = ((await sicher(async () => docs(await F.getDocs(F.collection(db, 'nutzer', uid, 'push'))))) || []).map(p => ({ geraet: p.geraet, seit: p.createdAt }));
-    const daten = { app: 'GS', version: APP_VERSION, erstellt: new Date().toISOString(), konto: { id: uid, email: userEmail || '' }, profil: nutzer, oeffentlichesProfil: profil, karten, oeffentlicheEintraege: oeffentlich, fotovorschlaege, benachrichtigungen: push, einstellungenAufDiesemGeraet: { kartenstil: LS.get('spots.style', 'abend') } };
+    const daten = { app: 'GS', version: APP_VERSION, erstellt: new Date().toISOString(), konto: { id: uid, email: userEmail || '' }, profil: nutzer, oeffentlichesProfil: profil, karten, oeffentlicheEintraege: oeffentlich, fotovorschlaege, blockiertePersonen: blockiert, benachrichtigungen: push, einstellungenAufDiesemGeraet: { kartenstil: LS.get('spots.style', 'abend') } };
     const name = `gs-meine-daten-${new Date().toISOString().slice(0, 10)}.json`;
     const file = new File([JSON.stringify(daten, null, 2)], name, { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -1539,6 +1582,7 @@ function showSettings() {
     <button class="choice" data-act="karten"><span class="c">${ico('map')}</span><span style="flex:1">${esc((curKarte && curKarte.name) || 'Keine Karte')}<small>${karten.length === 0 ? 'Karte anlegen oder beitreten' : karten.length === 1 ? '1 Karte · einladen, verwalten' : karten.length + ' Karten · wechseln, einladen, verwalten'}</small></span></button>
     <h3>Kartenstil</h3>
     <div class="seg">${Object.entries(STYLES).map(([k, s]) => `<button class="btn${cur === k ? ' primary' : ''}" data-act="style" data-v="${k}">${s.name}</button>`).join('')}</div>
+    ${BLOCK.ids.size ? `<h3>Öffentliche Karte</h3><button class="choice" data-act="blockiert"><span class="c">${ico('block')}</span><span style="flex:1">Blockierte Personen<small>${BLOCK.ids.size} ${BLOCK.ids.size === 1 ? 'Person' : 'Personen'} · aufheben</small></span></button>` : ''}
     <h3>Benachrichtigungen</h3>
     <label class="tog" style="display:flex;justify-content:space-between;width:100%;margin:2px 0 6px"><span>Neuer Spot von deinem Partner</span><input type="checkbox" id="pushTog" ${LS.get('spots.push', '') ? 'checked' : ''}><span class="sw"></span></label>
     <p class="mut small" style="margin:0 0 4px">Neutral formuliert, ohne Namen des Spots. Auf dem iPhone nur, wenn GS vom Home-Bildschirm geöffnet ist.</p>
@@ -1559,6 +1603,54 @@ function confirmBox(title, text, yesLabel, act, id) {
     <div class="row-btns"><button class="btn" data-act="${id ? 'back' : 'close'}" ${id ? `data-id="${esc(id)}"` : ''}>Abbrechen</button><button class="btn primary" style="background:#e5484d" data-act="${act}" ${id ? `data-id="${esc(id)}"` : ''}>${esc(yesLabel)}</button></div>`, 'confirm');
 }
 
+/* WORTFILTER-START */
+const WF = {
+  // ganze Wörter (nach Normalisierung): nur genau dieses Wort
+  wort: ['sex', 'hure', 'huren', 'titten', 'cunt', 'meth', 'koks', 'teen', 'teens'],
+  // Wortanfänge: trifft auch Zusammensetzungen am Wortanfang (z. B. „ficken“, „Pornokino“)
+  anfang: ['fick', 'gefickt', 'bums', 'porn', 'wichs', 'wixer', 'wixxer', 'hurensohn', 'arschloch', 'schlampe', 'nutte', 'fotze',
+    'dildo', 'orgasm', 'orgie', 'gangbang', 'blowjob', 'handjob', 'dogging', 'swinger', 'sexdate', 'sextreff', 'sexparty', 'outdoorsex', 'parkplatzsex',
+    'missgeburt', 'spasti', 'schwuchtel', 'kanake', 'kanacke', 'neger', 'nigger', 'nigga', 'faggot', 'retard', 'fuck', 'motherfuck', 'whore', 'slut', 'bitch',
+    'hitler', 'nsdap', 'hakenkreuz', 'judensau', 'kokain', 'heroin', 'crystalmeth', 'dealer', 'minderjaehrig', 'jailbait', 'paedo', 'pedo', 'onlyfans'],
+  // auch mitten im Wort und über Leerzeichen/Punkte hinweg („f.i.c.k.e.n“): nur lange, eindeutige Begriffe
+  ueberall: ['ficken', 'gefickt', 'hurensohn', 'arschloch', 'wichser', 'gangbang', 'blowjob', 'motherfucker', 'hakenkreuz', 'judensau', 'schwuchtel', 'nigger', 'parkplatzsex', 'outdoorsex', 'siegheil', 'heilhitler'],
+  // Kontaktwege: keine Kontaktanbahnung über die öffentliche Karte
+  kontakt: ['whatsapp', 'telegram', 'snapchat', 'instagram', 'threema', 'signal-nummer', 'tinder', 'joyclub']
+};
+function wfNorm(s) {
+  return String(s || '').toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[0134578@$!|]/g, c => ({ 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's', '!': 'i', '|': 'i' }[c]));
+}
+function gsWortfilter(text) {
+  const roh = String(text || '');
+  if (/[^\s@]+@[^\s@]+\.[a-z]{2,}/i.test(roh)) return { art: 'kontakt', treffer: 'E-Mail-Adresse' };
+  if (/(https?:\/\/|www\.)\S+|\b[a-z0-9-]{2,}\.(de|com|net|org|io|me|info|eu|app|link|ly)\b/i.test(roh)) return { art: 'kontakt', treffer: 'Link' };
+  const ohneDaten = roh.replace(/\b\d{1,2}\.\d{1,2}\.(\d{2,4})?/g, ' ').replace(/\b(19|20)\d\d\b/g, ' '); // Datumsangaben und Jahreszahlen sind keine Telefonnummern
+  const ziffern = (ohneDaten.match(/\+?\d[\d\s/().-]{6,}\d/g) || []).some(t => t.replace(/\D/g, '').length >= 8);
+  if (ziffern) return { art: 'kontakt', treffer: 'Telefonnummer' };
+  const n = wfNorm(roh), woerter = n.split(/[^a-z-]+/).filter(Boolean).flatMap(w => [w, ...w.split('-')]), kompakt = n.replace(/[^a-z]/g, '');
+  for (const w of woerter) {
+    if (WF.kontakt.includes(w)) return { art: 'kontakt', treffer: w };
+    if (WF.wort.includes(w)) return { art: 'wort', treffer: w };
+    const a = WF.anfang.find(x => w.startsWith(x)); if (a) return { art: 'wort', treffer: a };
+  }
+  const u = WF.ueberall.find(x => kompakt.includes(x)); if (u) return { art: 'wort', treffer: u };
+  return null;
+}
+/* WORTFILTER-END */
+// Warum ein geteilter Spot nicht öffentlich erscheint (Ergebnis der Prüfung, vom Server am Spot gespeichert)
+const ZONE_ART = { Schule: 'einer Schule', Kita: 'einer Kita', Spielplatz: 'einem Spielplatz' };
+function sperreText(x) {
+  if (!x || typeof x !== 'object') return '';
+  if (x.art === 'zone') return `Liegt ${Number(x.m) || 0} m von ${ZONE_ART[x.typ] || 'einer Schule, Kita oder einem Spielplatz'}${x.name ? ' („' + String(x.name).slice(0, 80) + '“)' : ''} entfernt. Im Umkreis von 200 m um Schulen, Kitas und Spielplätze wird nichts öffentlich geteilt.`;
+  if (x.art === 'wort') return `Name oder Beschreibung enthält „${String(x.treffer || '').slice(0, 40)}“ – das ist auf der öffentlichen Karte nicht erlaubt. Ändere den Text, dann wird der Spot geteilt.`;
+  if (x.art === 'kontakt') return `Name oder Beschreibung enthält ${/^(E-Mail-Adresse|Link|Telefonnummer)$/.test(x.treffer) ? 'eine ' + (x.treffer === 'Link' ? 'Web-Adresse' : x.treffer) : 'einen Hinweis auf ' + String(x.treffer || '').slice(0, 40)}. Kontaktdaten und Links sind auf der öffentlichen Karte nicht erlaubt.`;
+  if (x.art === 'fehler') return 'Die Prüfung vor dem Teilen hat gerade nicht geklappt. Speichere den Spot später noch einmal.';
+  return '';
+}
+
 /* ---------- Straßennamen im Umkreis (nur beim Setzen eines Spots und nach einer Adresssuche) ---------- */
 async function snKachel(x, y, z) {
   const key = x + '/' + y; if (SN.tiles.has(key)) return SN.tiles.get(key);
@@ -1568,18 +1660,55 @@ async function snKachel(x, y, z) {
       if (!SUG.tj) SUG.tj = await (await fetch('https://tiles.openfreemap.org/planet')).json();
       const r = await fetch(SUG.tj.tiles[0].replace('{z}', z).replace('{x}', x).replace('{y}', y));
       if (!r.ok) return [];
-      const t = new VTM.VectorTile(new VTM.Pbf(await r.arrayBuffer())), l = t.layers.transportation_name, out = [];
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const t = new VTM.VectorTile(new VTM.Pbf(await r.arrayBuffer())), l = t.layers.transportation_name, out = { strassen: [], zonen: [], schutz: [] };
       if (l) for (let i = 0; i < l.length; i++) {
         const f = l.feature(i), name = String(f.properties['name:de'] || f.properties.name || '').trim();
         if (!name || f.type !== 2) continue;
         const g = f.toGeoJSON(x, y, z).geometry;
-        out.push({ name: name.slice(0, 40), lines: g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [] });
+        out.strassen.push({ name: name.slice(0, 40), lines: g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [] });
       }
+      // Sperrzonen (Schule, Kita, Spielplatz) – gleiche Logik wie functions/geo.js; entscheidend ist der Server
+      const nm = f => String(f.properties['name:de'] || f.properties.name || '').slice(0, 80);
+      const poi = t.layers.poi; if (poi) for (let i = 0; i < poi.length; i++) { const f = poi.feature(i), p = f.properties, typ = ZONE_POI.has(p.subclass) ? p.subclass : ZONE_POI.has(p.class) ? p.class : ''; if (typ) out.zonen.push({ typ, name: nm(f), geo: f.toGeoJSON(x, y, z).geometry }); }
+      const lu = t.layers.landuse; if (lu) for (let i = 0; i < lu.length; i++) { const f = lu.feature(i); if (ZONE_FL.has(f.properties.class)) out.zonen.push({ typ: f.properties.class, name: nm(f), geo: f.toGeoJSON(x, y, z).geometry }); }
+      const pk = t.layers.park; if (pk) for (let i = 0; i < pk.length; i++) { const f = pk.feature(i); if (f.type === 3 && SCHUTZ_RE.test(String(f.properties.class || ''))) out.schutz.push({ name: nm(f), klasse: String(f.properties.class), geo: f.toGeoJSON(x, y, z).geometry }); }
       return out;
-    } catch { return []; }
+    } catch { SN.tiles.delete(key); return { strassen: [], zonen: [], schutz: [], fehler: true }; }
   })();
   SN.tiles.set(key, prom); if (SN.tiles.size > 80) SN.tiles.delete(SN.tiles.keys().next().value);
   return prom;
+}
+const ZONE_POI = new Set(['school', 'kindergarten', 'childcare', 'playground']), ZONE_FL = new Set(['school', 'kindergarten', 'playground']), ZONE_M = 200;
+const ZONE_TYP = { school: 'Schule', kindergarten: 'Kita', childcare: 'Kita', playground: 'Spielplatz' };
+const SCHUTZ_RE = /naturschutz|nature_reserve|national_?park|nationalpark|wildnis|biosph/i; // nicht: Landschaftsschutzgebiet (zu großflächig, kein Wegegebot)
+// Abstand in Metern vom Punkt zu einer GeoJSON-Geometrie (0 = innerhalb der Fläche) – wie in functions/geo.js
+function geoAbstand(geo, lat, lng) {
+  const k = Math.cos(lat * Math.PI / 180) * 111320, M = 111320;
+  const xy = ([lo, la]) => [(lo - lng) * k, (la - lat) * M];
+  const seg = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; const t = L2 ? Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / L2)) : 0; return Math.hypot(a[0] + t * dx, a[1] + t * dy); };
+  const ring = r => { let best = Infinity, inn = false; const p = r.map(xy); for (let i = 0, j = p.length - 1; i < p.length; j = i++) { best = Math.min(best, seg(p[j], p[i])); if ((p[i][1] > 0) !== (p[j][1] > 0) && 0 < (p[j][0] - p[i][0]) * (0 - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) inn = !inn; } return { best, inn }; };
+  const poly = rs => { const a = ring(rs[0]); if (a.inn && !rs.slice(1).some(h => ring(h).inn)) return 0; return Math.min(...rs.map(r => ring(r).best)); };
+  switch (geo && geo.type) {
+    case 'Point': return Math.hypot(...xy(geo.coordinates));
+    case 'MultiPoint': return Math.min(...geo.coordinates.map(c => Math.hypot(...xy(c))));
+    case 'Polygon': return poly(geo.coordinates);
+    case 'MultiPolygon': return Math.min(...geo.coordinates.map(poly));
+    default: return Infinity;
+  }
+}
+// Umgebung eines Spots: nächste Sperrzone (≤ 200 m) und Schutzgebiet (Spot liegt drin)
+async function umgebung(lat, lng) {
+  const z = 14, n = 2 ** z, d = ZONE_M / 111320, dl = d / Math.cos(lat * Math.PI / 180);
+  const tx = lo => Math.floor((lo + 180) / 360 * n), ty = la => Math.floor((1 - Math.log(Math.tan(la * Math.PI / 180) + 1 / Math.cos(la * Math.PI / 180)) / Math.PI) / 2 * n);
+  const set = new Set(); for (const la of [lat - d, lat + d]) for (const lo of [lng - dl, lng + dl]) set.add(tx(lo) + '/' + ty(la));
+  const ts = await Promise.all([...set].map(t => { const [x, y] = t.split('/').map(Number); return snKachel(x, y, z); }));
+  let zone = null, schutz = null;
+  for (const t of ts) {
+    for (const f of t.zonen) { const m = geoAbstand(f.geo, lat, lng); if (m <= ZONE_M && (!zone || m < zone.m)) zone = { typ: ZONE_TYP[f.typ], name: f.name, m: Math.round(m) }; }
+    for (const f of t.schutz) if (!schutz && geoAbstand(f.geo, lat, lng) === 0) schutz = { name: f.name, klasse: f.klasse };
+  }
+  return { zone, schutz, fehler: ts.some(t => t.fehler) };
 }
 function snFinden(feats, lat, lng) {
   const k = Math.cos(lat * Math.PI / 180), M = 111320;
@@ -1619,7 +1748,7 @@ async function strassenZeigen(lat, lng, quelle) {
   else SN.circle.setLatLng([lat, lng]);
   const z = 14, n = 2 ** z, fx = (lng + 180) / 360 * n, fy = (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n;
   const tiles = new Set(); for (const ox of [-.12, 0, .12]) for (const oy of [-.12, 0, .12]) tiles.add(Math.floor(fx + ox) + '/' + Math.floor(fy + oy)); // ~150 m Rand
-  const feats = (await Promise.all([...tiles].map(t => { const [x, y] = t.split('/').map(Number); return snKachel(x, y, z); }))).flat();
+  const feats = (await Promise.all([...tiles].map(t => { const [x, y] = t.split('/').map(Number); return snKachel(x, y, z); }))).flatMap(t => t.strassen);
   if (req !== SN.req || !SN.aktiv) return;
   const found = snFinden(feats, lat, lng);
   if (!SN.layer) SN.layer = L.layerGroup().addTo(map); else SN.layer.clearLayers();
@@ -1721,16 +1850,17 @@ async function connect() {
     let db;
     try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache() }); } catch { db = F.getFirestore(app); }
     fs = { F, Au, auth, db };
+    konfigLaden();
     Au.onAuthStateChanged(auth, user => {
       if (user && (!auth.currentUser || auth.currentUser.uid !== user.uid)) return; // veraltete Meldung (z. B. Konto gerade wieder gelöscht)
       if (user) {
         userEmail = user.email || ''; if (!registering) document.body.classList.remove('needs-setup');
         // erst wenn das Login-Token bereit ist, Daten abonnieren – sonst lehnt Firestore die ersten Abfragen ab
         Promise.resolve(user.getIdToken ? user.getIdToken() : null).catch(() => {}).then(() => {
-          if (auth.currentUser && auth.currentUser.uid === user.uid) { watchProfile(user); watchKarten(user); startPub(); }
+          if (auth.currentUser && auth.currentUser.uid === user.uid) { watchProfile(user); watchKarten(user); watchBlock(user.uid); startPub(); }
         });
       }
-      else { userEmail = ''; stopSync(); stopPub(); stopKarten(); stopProfile(); curKid = ''; LS.del('spots.karte'); showLogin(); }
+      else { userEmail = ''; stopSync(); stopPub(); stopBlock(); stopKarten(); stopProfile(); curKid = ''; LS.del('spots.karte'); showLogin(); }
     });
   } catch (e) {
     setStatus('Offline', 'err');
@@ -1971,6 +2101,7 @@ function showDeleteForm() {
     <p class="mut">Zur Sicherheit noch einmal dein Passwort.</p>
     <input type="email" autocomplete="username" value="${esc(userEmail)}" hidden>
     <label>Passwort<input id="delPw" type="password" autocomplete="current-password"></label>
+    <label class="chk"><input type="checkbox" id="delSpots"><span><b>Auch meine Spots auf gemeinsamen Karten löschen</b><br><span class="small mut">Alle Spots, die du angelegt hast, samt Fotos und Galerie. Ohne Häkchen bleiben sie für die anderen Mitglieder erhalten.</span></span></label>
     <p class="err" id="delErr"></p>
     <div class="row-btns"><button type="button" class="btn" data-act="close">Abbrechen</button><button type="submit" class="btn primary" id="delBtn" style="background:#e5484d">Endgültig löschen</button></div>
   </form>`, 'delacc');
@@ -1984,7 +2115,10 @@ async function deleteAccount() {
   try {
     await Au.reauthenticateWithCredential(user, Au.EmailAuthProvider.credential(user.email, pw));
     if (profUnsub) { profUnsub(); profUnsub = null; }
-    const mine = karten.slice(); stopSync(); stopKarten();
+    const mine = karten.slice(), spotsMit = !!($('#delSpots') && $('#delSpots').checked); stopSync(); stopKarten(); stopBlock();
+    if (spotsMit) for (const k of mine) { // eigene Spots löschen (Galerie und öffentlicher Eintrag verschwinden per Server)
+      try { const q = await F.getDocs(F.query(F.collection(fs.db, 'karten', k.id, 'pins'), F.where('by', '==', user.uid))); for (const d of q.docs) { try { await F.deleteDoc(d.ref); } catch {} } } catch {}
+    }
     for (const k of mine) { // Mitgliedschaften aufräumen
       try { await F.deleteDoc(F.doc(fs.db, 'karten', k.id, 'mitglieder', user.uid)); } catch {}
       try { await F.deleteDoc(F.doc(fs.db, 'nutzer', user.uid, 'meineKarten', k.id)); } catch {}
@@ -2255,7 +2389,7 @@ function onSnap(snap) {
   snap.forEach(d => {
     const x = d.data() || {};
     if (!finite(x.lat) || !finite(x.lng)) return;
-    const p = { id: d.id, name: String(x.name || 'Ohne Namen').slice(0, 80), desc: String(x.desc || '').slice(0, 1000), address: String(x.address || '').slice(0, 200), lat: x.lat, lng: x.lng, photo: okPhoto(x.photo) ? x.photo : '', r: (() => { const rr = x.r || {}, sc = x.rs === 10 ? 1 : 2; return { g: clampR((Number(rr.g) || 0) * sc), a: clampR((Number(rr.a) || 0) * sc), u: clampR((Number(rr.u) || 0) * sc) }; })(), fav: Number(x.fav) || 0, pub: typeof x.pub === 'string' ? x.pub.slice(0, 80) : '', offen: x.offen === true, jz: zeitOk('jz', x.jz), tz: zeitOk('tz', x.tz), quelle: typeof x.quelle === 'string' ? x.quelle.slice(0, 80) : '', createdAt: x.createdAt, updatedAt: x.updatedAt };
+    const p = { id: d.id, name: String(x.name || 'Ohne Namen').slice(0, 80), desc: String(x.desc || '').slice(0, 1000), address: String(x.address || '').slice(0, 200), lat: x.lat, lng: x.lng, photo: okPhoto(x.photo) ? x.photo : '', r: (() => { const rr = x.r || {}, sc = x.rs === 10 ? 1 : 2; return { g: clampR((Number(rr.g) || 0) * sc), a: clampR((Number(rr.a) || 0) * sc), u: clampR((Number(rr.u) || 0) * sc) }; })(), fav: Number(x.fav) || 0, pub: typeof x.pub === 'string' ? x.pub.slice(0, 80) : '', offen: x.offen === true, jz: zeitOk('jz', x.jz), tz: zeitOk('tz', x.tz), quelle: typeof x.quelle === 'string' ? x.quelle.slice(0, 80) : '', sperre: x.pubSperre && typeof x.pubSperre === 'object' ? x.pubSperre : null, createdAt: x.createdAt, updatedAt: x.updatedAt };
     seen.add(d.id); pins.set(d.id, p); upsertMarker(p);
   });
   for (const id of [...pins.keys()]) if (!seen.has(id)) { pins.delete(id); const m = markers.get(id); if (m) m.remove(); markers.delete(id); }
@@ -2281,6 +2415,10 @@ function savePin() {
       const el = $(`#pf .rate[data-rk="${fehlt[0][0]}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" });
       return;
     }
+  }
+  if (d.pub && !d.offen) { // öffentliche Texte vorab prüfen (der Server prüft noch einmal)
+    const w = gsWortfilter(d.name + '\n' + d.desc);
+    if (w) { const ph = $('#pubHint'); if (ph) { ph.textContent = sperreText(w); if (ph.scrollIntoView) ph.scrollIntoView({ block: 'center', behavior: 'smooth' }); } toast('So kann der Spot nicht öffentlich geteilt werden – Text ändern oder Häkchen raus', 5000); return; }
   }
   if (!fs) { toast('Nicht verbunden'); return; }
   const { F } = fs;
@@ -2337,10 +2475,46 @@ const PUB = { on: !!LS.get('spots.pub', false), unsub: null, orte: new Map(), ma
 const kurz = n => { const z = [...String(n || '')].filter(c => /[\p{L}\p{N}]/u.test(c)); return !z.length ? '?' : z.length === 1 ? z[0].toUpperCase() : z[0].toUpperCase() + '…' + z[z.length - 1].toLowerCase(); };
 const fmtR = v => (Math.round((Number(v) || 0) * 10) / 10).toLocaleString('de-DE');
 const num10 = v => Math.max(0, Math.min(10, Number(v) || 0));
+/* Blockierte Personen: ihre Bewertungen und Orte, die nur von ihnen stammen, blendet die App aus (nutzer/{uid}/blockiert) */
+const BLOCK = { ids: new Set(), unsub: null };
+function watchBlock(uid) {
+  stopBlock(); if (!fs || !uid) return;
+  const { F } = fs;
+  BLOCK.unsub = F.onSnapshot(F.collection(fs.db, 'nutzer', uid, 'blockiert'), snap => {
+    BLOCK.ids = new Set(snap.docs.map(d => d.id));
+    for (const o of PUB.orte.values()) pubMarker(o);
+    if (mode === 'blockiert') showBlockiert();
+  }, e => console.warn('Blockiert', e));
+}
+function stopBlock() { if (BLOCK.unsub) { BLOCK.unsub(); BLOCK.unsub = null; } BLOCK.ids = new Set(); }
+const geblockt = uid => !!uid && BLOCK.ids.has(uid);
+const ortGeblockt = o => Array.isArray(o.uids) && o.uids.length > 0 && o.uids.every(geblockt);
+async function blockSetzen(uid, an) {
+  if (!fs || !me.uid || !uid || uid === me.uid) return;
+  const { F } = fs, ref = F.doc(fs.db, 'nutzer', me.uid, 'blockiert', uid);
+  try {
+    if (an) { await F.setDoc(ref, { at: F.serverTimestamp() }); BLOCK.ids.add(uid); toast('Blockiert – du siehst ihre Bewertungen nicht mehr', 3500); }
+    else { await F.deleteDoc(ref); BLOCK.ids.delete(uid); toast('Blockierung aufgehoben'); }
+    for (const o of PUB.orte.values()) pubMarker(o);
+  } catch (e) { toast('Hat nicht geklappt: ' + errHint(e), 5000); }
+}
+function blockFrage(uid) {
+  open(`<h2>Person blockieren?</h2><p class="mut">Du siehst ihre Bewertungen und Orte, die nur von ihr stammen, nicht mehr auf der öffentlichen Karte. Sie erfährt davon nichts. Aufheben kannst du das in den Einstellungen unter „Blockierte Personen“.</p>
+    <p class="mut small">Verstößt etwas gegen die Regeln? Dann melde es zusätzlich – Blockieren wirkt nur für dich.</p>
+    <div class="row-btns"><button class="btn" data-act="nutzer-open" data-id="${esc(uid)}">Abbrechen</button><button class="btn primary" style="background:#e5484d" data-act="block-ja" data-id="${esc(uid)}">Blockieren</button></div>`, 'confirm');
+}
+async function showBlockiert() {
+  const ids = [...BLOCK.ids];
+  const ps = await Promise.all(ids.map(profil));
+  open(`<h2>Blockierte Personen</h2>
+    ${ids.length ? ids.map((u, i) => `<div class="choice" style="cursor:default">${pAv(ps[i], 's')}<span style="flex:1">${esc(ps[i].kurz)}</span><button class="btn" data-act="block-weg" data-id="${esc(u)}">Aufheben</button></div>`).join('') : '<p class="hint">Du hast niemanden blockiert.</p>'}
+    <button class="btn wide" data-act="settings" style="margin-top:14px">Zurück</button>`, 'blockiert');
+}
+
 function ortAus(id, x) {
   if (!x || !finite(x.lat) || !finite(x.lng)) return null;
   const r = x.r || {};
-  return { id, lat: x.lat, lng: x.lng, name: String(x.name || 'Ohne Namen').slice(0, 80), address: String(x.address || '').slice(0, 200), n: Math.max(0, Number(x.n) || 0), r: { g: num10(r.g), a: num10(r.a), u: num10(r.u) },
+  return { id, lat: x.lat, lng: x.lng, uids: Array.isArray(x.uids) ? x.uids.filter(u => typeof u === 'string').slice(0, 500) : null, name: String(x.name || 'Ohne Namen').slice(0, 80), address: String(x.address || '').slice(0, 200), n: Math.max(0, Number(x.n) || 0), r: { g: num10(r.g), a: num10(r.a), u: num10(r.u) },
     zeit: { jz: zeitAgg(x.jzN, x.jzG, 4), tz: zeitAgg(x.tzN, x.tzG, 6) } };
 }
 const zeitAgg = (N, G, n) => Array.from({ length: n }, (_, i) => ({ n: Math.max(0, Number(Array.isArray(N) ? N[i] : 0) || 0), g: num10(Array.isArray(G) ? G[i] : 0) }));
@@ -2392,7 +2566,7 @@ function pubIcon(o) {
   return L.divIcon({ className: 'pin', html: herzHtml(o, px), iconSize: [w, h], iconAnchor: [w / 2, h * 0.92] });
 }
 let pubFilter = PUB_STUFEN[LS.get('spots.pubFilter', 'alle')] ? LS.get('spots.pubFilter', 'alle') : 'alle';
-const pubPasst = o => pubFilter === 'alle' || stufeVon(o.r.g) === pubFilter;
+const pubPasst = o => !ortGeblockt(o) && (pubFilter === 'alle' || stufeVon(o.r.g) === pubFilter);
 function filtMenuHtml() {
   const muster = { riss: 3, herz: 6, doppel: 8.5 };
   return `<div class="mh">Öffentliche Spots zeigen</div>` + Object.entries(PUB_STUFEN).map(([k, x]) => `<button role="menuitemradio" aria-checked="${pubFilter === k}" class="${pubFilter === k ? 'on' : ''}" data-act="pub-filt-set" data-k="${k}"><span class="hz">${k === 'alle' ? ico('globe') : herzHtml({ r: { g: muster[k] } }, 22)}</span>${x.label}</button>`).join('');
@@ -2470,7 +2644,7 @@ async function revHtml(e, ortName) {
     ${ortName !== undefined ? `<button class="linkbtn" data-act="ort-open" data-id="${esc(e.ort)}" style="padding:2px 0;min-height:36px">${esc(ortName || e.name)}</button>` : (e.name ? `<b class="rev-t">${esc(e.name)}</b>` : '')}
     <p class="small mut rev-r">Gesamt ${e.r.g}/10 · Ambiente ${e.r.a}/10 · Ungestört ${e.r.u}/10${[['jz', e.jz], ['tz', e.tz]].map(([k, v]) => zeitOk(k, v) !== null ? ' · ' + ZEITEN[k].liste[v][1] : '').join('')}</p>
     ${e.desc ? `<p class="desc" style="margin:6px 0">${esc(e.desc)}</p>` : ''}
-    ${mine ? '' : `<button class="linkbtn rev-m" data-act="melden" data-ort="${esc(e.ort)}" data-eid="${esc(e.id)}">${ico('flag')} Melden</button>`}</div>`;
+    ${mine ? '' : `<div class="rev-acts"><button class="linkbtn rev-m" data-act="melden" data-ort="${esc(e.ort)}" data-eid="${esc(e.id)}">${ico('flag')} Melden</button><button class="linkbtn rev-m" data-act="block" data-id="${esc(e.uid)}">${ico('block')} Blockieren</button></div>`}</div>`;
 }
 async function showOrt(oid, keepView) {
   if (!fs) return;
@@ -2492,8 +2666,8 @@ async function showOrt(oid, keepView) {
   try {
     const { F } = fs;
     const s = await F.getDocs(F.query(F.collection(fs.db, 'oeffentlich'), F.where('ort', '==', oid)));
-    const list = s.docs.map(eintragAus).sort((a, b) => msOf(b.updatedAt) - msOf(a.updatedAt));
-    const html = (await Promise.all(list.map(e => revHtml(e)))).join('');
+    const alle = s.docs.map(eintragAus).sort((a, b) => msOf(b.updatedAt) - msOf(a.updatedAt)), list = alle.filter(e => !geblockt(e.uid)), weg = alle.length - list.length;
+    const html = (await Promise.all(list.map(e => revHtml(e)))).join('') + (weg ? `<p class="hint">${weg} ${weg === 1 ? 'Bewertung' : 'Bewertungen'} von blockierten Personen ausgeblendet.</p>` : '');
     if (mode === 'ort' && openId === oid) { const el = $('#revs'); if (el) el.innerHTML = html || '<p class="hint">Noch keine Bewertungen.</p>'; }
   } catch (e) { const el = $('#revs'); if (el && mode === 'ort' && openId === oid) el.innerHTML = `<p class="hint">Bewertungen konnten nicht geladen werden: ${esc(errHint(e))}</p>`; }
 }
@@ -2524,9 +2698,12 @@ async function ortFotoSenden(inp) {
 async function showNutzer(uid) {
   if (!fs || !uid) return;
   const p = await profil(uid);
-  open(`<div class="head">${pAv(p, '')}<div><h2>${esc(p.kurz)}${uid === me.uid ? ' (du)' : ''}</h2><p class="addr">Öffentliche Bewertungen</p></div></div>
-    <div id="revs"><p class="hint">Lade…</p></div>`, 'nutzer');
+  const bl = geblockt(uid);
+  open(`<div class="head">${pAv(p, '')}<div><h2>${esc(p.kurz)}${uid === me.uid ? ' (du)' : ''}</h2><p class="addr">${bl ? 'Von dir blockiert' : 'Öffentliche Bewertungen'}</p></div></div>
+    ${uid === me.uid ? '' : `<button class="btn wide" data-act="${bl ? 'block-weg' : 'block'}" data-id="${esc(uid)}" style="margin:4px 0 8px">${ico('block')} ${bl ? 'Blockierung aufheben' : 'Blockieren'}</button>`}
+    <div id="revs">${bl ? '<p class="hint">Bewertungen blockierter Personen werden nicht angezeigt.</p>' : '<p class="hint">Lade…</p>'}</div>`, 'nutzer');
   openId = uid;
+  if (bl) return;
   try {
     const { F } = fs;
     const s = await F.getDocs(F.query(F.collection(fs.db, 'oeffentlich'), F.where('uid', '==', uid)));
@@ -2568,7 +2745,7 @@ document.addEventListener('click', e => {
   const a = b.dataset.act;
   if (a === 'close') closeSheet();
   else if (a === 'add') { if (curKid && unsub) showAdd(); else showOnboard(); }
-  else if (a === 'add-search') showSearch();
+  else if (a === 'add-search') { if (KONFIG.suche) showSearch(); else toast(SUCHE_AUS, 5000); }
   else if (a === 'add-here') {
     toast('Standort wird ermittelt…');
     locate().then(ll => { showMe(ll); map.setView(ll, 17); newDraft(ll[0], ll[1]); }).catch(er => toast(er.message, 5000));
@@ -2606,6 +2783,10 @@ document.addEventListener('click', e => {
   else if (a === 'ort-open') showOrt(b.dataset.id);
   else if (a === 'nutzer-open') showNutzer(b.dataset.id);
   else if (a === 'melden') showMelden(b.dataset.ort, b.dataset.eid);
+  else if (a === 'block') blockFrage(b.dataset.id);
+  else if (a === 'block-ja') { const u = b.dataset.id; blockSetzen(u, true).then(() => showNutzer(u)); }
+  else if (a === 'block-weg') { const u = b.dataset.id, ausListe = mode === 'blockiert'; blockSetzen(u, false).then(() => ausListe ? showBlockiert() : showNutzer(u)); }
+  else if (a === 'blockiert') showBlockiert();
   else if (a === 'melden-back') showOrt(b.dataset.id, true);
   else if (a === 'style') { setStyle(b.dataset.v); showSettings(); }
   else if (a === 'logout') confirmBox('Abmelden?', 'Die Spots bleiben gespeichert. Zum erneuten Anmelden brauchst du E-Mail und Passwort.', 'Abmelden', 'logout-yes');
@@ -2616,7 +2797,7 @@ document.addEventListener('click', e => {
   else if (a === 'prof-edit') { pdraft = null; showProfileForm(false); }
   else if (a === 'prof-cancel') closeSheet();
   else if (a === 'prof-rmphoto') { syncPDraft(); pdraft.photo = ''; showProfileForm(); }
-  else if (a === 'acc-del') confirmBox('Konto löschen?', 'Dein Profil und dein Login werden gelöscht. Spots auf gemeinsamen Karten bleiben für die anderen erhalten. Das lässt sich nicht rückgängig machen.', 'Weiter', 'acc-del-pw');
+  else if (a === 'acc-del') confirmBox('Konto löschen?', 'Dein Profil und dein Login werden gelöscht. Im nächsten Schritt entscheidest du, ob deine Spots auf gemeinsamen Karten für die anderen erhalten bleiben. Das lässt sich nicht rückgängig machen.', 'Weiter', 'acc-del-pw');
   else if (a === 'acc-del-pw') showDeleteForm();
   else if (a === 'karten') showKarten();
   else if (a === 'karte-open') { closeSheet(); switchKarte(b.dataset.id); }

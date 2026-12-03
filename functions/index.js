@@ -18,6 +18,8 @@ const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { getAuth } = require('firebase-admin/auth');
 const webpush = require('web-push');
+const { gsWortfilter } = require('./wortfilter');
+const { sperrzone } = require('./geo');
 const crypto = require('crypto');
 
 initializeApp();
@@ -267,7 +269,19 @@ async function spotSync(kid, pid, p) {
     const [g, n, k] = await Promise.all([db.doc('gesperrt/' + eid).get(), db.doc('nutzer/' + pub).get(), db.doc('kontosperren/' + pub).get()]);
     if (!g.exists && n.exists && !k.exists) nutzer = n.data();
   }
-  if (!nutzer) { if (cur.exists) await ref.delete(); return { eid, status: 'privat' }; }
+  // Vor dem Veröffentlichen: Wortfilter und Sperrzone (200 m um Schulen, Kitas, Spielplätze). Das Ergebnis steht am Spot (pubSperre).
+  let sperre = null;
+  if (nutzer) {
+    const w = gsWortfilter(str(p.name, 80) + '\n' + str(p.desc, 1000));
+    if (w) sperre = { art: w.art, treffer: str(w.treffer, 40) };
+    else {
+      try { const z = await sperrzone(p.lat, p.lng); if (z) sperre = { art: 'zone', typ: z.typ, name: z.name, m: z.m }; }
+      catch (e) { logger.warn('Sperrzonen-Prüfung fehlgeschlagen', e.message); sperre = { art: 'fehler' }; }
+    }
+    if (sperre) nutzer = null;
+  }
+  if (p && kid && pid) await sperreMerken(kid, pid, p, sperre);
+  if (!nutzer) { if (cur.exists) await ref.delete(); return { eid, status: sperre ? 'gesperrt' : 'privat', sperre }; }
   let ort = cur.exists ? cur.data().ort : null;
   if (ort) { const o = await db.doc('orte/' + ort).get(); if (!o.exists || distM(o.data(), p) > RADIUS) ort = null; }
   if (!ort) ort = await ortSuchen(p);
@@ -279,6 +293,13 @@ async function spotSync(kid, pid, p) {
   await ref.set(data, { merge: true });
   await db.doc('profile/' + pub).set(profilAus(nutzer));
   return { eid, status: 'oeffentlich', ort };
+}
+
+async function sperreMerken(kid, pid, p, sperre) {
+  const alt = p.pubSperre || null;
+  if (JSON.stringify(alt) === JSON.stringify(sperre)) return;
+  try { await db.doc(`karten/${kid}/pins/${pid}`).update({ pubSperre: sperre || FieldValue.delete() }); }
+  catch (e) { if (e.code !== 5) throw e; } // Spot inzwischen gelöscht
 }
 
 /* Durchschnitt und Anzahl eines Orts neu berechnen; leere Orte verschwinden */
@@ -298,7 +319,8 @@ async function ortRechnen(oid) {
   // Wann wurde bewertet? Anzahl und Ø-Gesamtnote je Jahres- und Tageszeit → daraus ergibt sich die beste Besuchszeit
   const zeitAgg = (feld, n) => { const N = Array(n).fill(0), S = Array(n).fill(0); q.forEach(d => { const x = d.data(), v = x[feld], g = (x.r || {}).g; if (Number.isInteger(v) && v >= 0 && v < n && g > 0) { N[v]++; S[v] += g; } }); return { n: N, g: S.map((t, i) => N[i] ? Math.round(t / N[i] * 10) / 10 : 0) }; };
   const jz = zeitAgg('jz', 4), tz = zeitAgg('tz', 6);
-  try { await ref.update({ n: q.size, r, jzN: jz.n, jzG: jz.g, tzN: tz.n, tzG: tz.g, updatedAt: FieldValue.serverTimestamp() }); } catch (e) { if (e.code !== 5) throw e; } // 5 = NOT_FOUND
+  const uids = [...new Set(q.docs.map(d => d.data().uid).filter(u => typeof u === 'string'))].slice(0, 500); // für „Nutzer blockieren“ in der App
+  try { await ref.update({ n: q.size, r, uids, jzN: jz.n, jzG: jz.g, tzN: tz.n, tzG: tz.g, updatedAt: FieldValue.serverTimestamp() }); } catch (e) { if (e.code !== 5) throw e; } // 5 = NOT_FOUND
   return q.size;
 }
 async function profilAufraeumen(uid) {
@@ -310,6 +332,10 @@ exports.spotGeaendert = onDocumentWritten('karten/{kid}/pins/{pid}', async event
   let a = event.data.after.exists ? event.data.after.data() : null;
   const b = event.data.before.exists ? event.data.before.data() : null;
   if (a && a.offen === true && a.pub) a = { ...a, pub: null }; // noch nicht besucht → nie öffentlich
+  if (a && b) { // nur unser eigenes Prüfergebnis geändert → nichts neu berechnen (sonst Schleife)
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k])));
+    if (keys.size && [...keys].every(k => k === 'pubSperre')) return;
+  }
   if (!a && b) { // Spot gelöscht → Galerie mitlöschen
     const g = await db.collection(`karten/${event.params.kid}/pins/${event.params.pid}/bilder`).get();
     await Promise.all(g.docs.map(d => d.ref.delete()));
@@ -332,6 +358,8 @@ exports.nutzerGeaendert = onDocumentWritten('nutzer/{uid}', async event => {
     await Promise.all(q.docs.map(d => d.ref.delete()));
     const ps = await db.collection(`nutzer/${uid}/push`).get();
     await Promise.all(ps.docs.map(d => d.ref.delete()));
+    const bl = await db.collection(`nutzer/${uid}/blockiert`).get();
+    await Promise.all(bl.docs.map(d => d.ref.delete()));
     const fv = await db.collection('ortFotos').where('uid', '==', uid).get();
     await Promise.all(fv.docs.map(d => d.ref.delete()));
     await db.doc('profile/' + uid).delete();

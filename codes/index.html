@@ -93,6 +93,18 @@ body.in #login{display:none}body:not(.in) #app{display:none}
     </section>
 
     <section class="card">
+      <div class="toggle">
+        <div><h2>Adresssuche</h2><p class="small mut" style="margin:0" id="sucheHint">Suche und Adressermittlung in der App über Nominatim (OpenStreetMap). Abschalten, wenn die OpenStreetMap Foundation darum bittet – wirkt sofort, ohne Update.</p></div>
+        <label class="sw" aria-label="Adresssuche an"><input type="checkbox" id="suche"><span></span></label>
+      </div>
+      <form id="dienstForm" class="row" novalidate style="margin-top:10px">
+        <label>Dienst (Nominatim-kompatibel)<input id="dienst" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://nominatim.openstreetmap.org"></label>
+        <button class="btn" type="submit">Speichern</button>
+      </form>
+      <p class="small mut" style="margin:4px 0 0">Anderer Dienst = neuer Empfänger von Standortdaten → vorher Datenschutzerklärung anpassen.</p>
+    </section>
+
+    <section class="card">
       <h2>Code an E-Mail schicken</h2>
       <p class="small mut">Schickt sofort einen Einladungscode an diese Adresse.</p>
       <form id="send" class="row" novalidate>
@@ -195,6 +207,7 @@ async function connect() {
 function stop() { for (const u of unsubs) u(); unsubs = []; }
 function start() {
   const { F, db } = fs;
+  unsubs.push(F.onSnapshot(F.doc(db, 'konfig', 'app'), s => { const x = s.exists() ? s.data() : {}; $('#suche').checked = x.suche !== false; if (document.activeElement !== $('#dienst')) $('#dienst').value = x.dienst || ''; }, e => toast(errMsg(e), 5000)));
   unsubs.push(F.onSnapshot(F.doc(db, 'einstellungen', 'codes'), s => { $('#auto').checked = !!(s.exists() && s.data().auto); }, e => toast(errMsg(e), 5000)));
   unsubs.push(F.onSnapshot(F.collection(db, 'warteliste'), s => {
     warteliste = s.docs.map(d => d.data());
@@ -455,6 +468,18 @@ document.addEventListener('click', async e => {
     if (!confirm(`Code ${fmtCode(id)} löschen? Er kann danach nicht mehr eingelöst werden.`)) return;
     try { await fs.F.deleteDoc(fs.F.doc(fs.db, 'einladungen', id)); toast('Code gelöscht'); } catch (er) { toast(errMsg(er), 5000); }
   }
+});
+$('#suche').addEventListener('change', async e => {
+  const on = e.target.checked;
+  try { await fs.F.setDoc(fs.F.doc(fs.db, 'konfig', 'app'), { suche: on }, { merge: true }); toast(on ? 'Adresssuche an' : 'Adresssuche aus – Spots nur noch über die Karte setzen'); }
+  catch (err) { e.target.checked = !on; toast(errMsg(err), 5000); }
+});
+$('#dienstForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const v = $('#dienst').value.trim().replace(/\/+$/, '');
+  if (v && !/^https:\/\/[a-z0-9.-]+(\/[\w.\/-]*)?$/i.test(v)) { toast('Bitte eine https-Adresse ohne Parameter eingeben', 4000); return; }
+  try { await fs.F.setDoc(fs.F.doc(fs.db, 'konfig', 'app'), { dienst: v }, { merge: true }); toast(v ? 'Dienst gespeichert' : 'Zurück auf Nominatim'); }
+  catch (err) { toast(errMsg(err), 5000); }
 });
 $('#auto').addEventListener('change', async e => {
   const on = e.target.checked;
