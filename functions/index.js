@@ -334,7 +334,15 @@ exports.spotGeaendert = onDocumentWritten('karten/{kid}/pins/{pid}', async event
   if (a && a.offen === true && a.pub) a = { ...a, pub: null }; // noch nicht besucht → nie öffentlich
   if (a && b) { // nur unser eigenes Prüfergebnis geändert → nichts neu berechnen (sonst Schleife)
     const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k])));
-    if (keys.size && [...keys].every(k => k === 'pubSperre')) return;
+    if (keys.size && [...keys].every(k => k === 'pubSperre' || k === 'zone')) return;
+  }
+  // Sperrzone gilt für alle Spots (auch private): beim Anlegen oder Verschieben prüfen und am Spot vermerken
+  if (a && finite(a.lat) && finite(a.lng)) { // Kacheln sind zwischengespeichert, die Prüfung ist billig
+    let z = null;
+    try { const t = await sperrzone(a.lat, a.lng); if (t) z = { typ: t.typ, name: t.name, m: t.m }; } catch (e) { logger.warn('Sperrzone (privat) nicht prüfbar', e.message); z = undefined; }
+    if (z !== undefined && JSON.stringify(a.zone || null) !== JSON.stringify(z)) {
+      try { await db.doc(`karten/${event.params.kid}/pins/${event.params.pid}`).update({ zone: z || FieldValue.delete() }); } catch (e) { if (e.code !== 5) throw e; }
+    }
   }
   if (!a && b) { // Spot gelöscht → Galerie mitlöschen
     const g = await db.collection(`karten/${event.params.kid}/pins/${event.params.pid}/bilder`).get();

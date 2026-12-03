@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="GS">
-<meta name="app-version" content="2026.12.03-44">
+<meta name="app-version" content="2026.12.03-45">
 <meta name="theme-color" content="#1c1016">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -89,6 +89,9 @@ input[hidden]{display:none!important}
 
 #snKreis{position:absolute;left:50%;top:50%;width:200px;height:200px;margin:-100px 0 0 -100px;border-radius:50%;border:1.5px dashed rgba(242,184,200,.85);background:rgba(242,184,200,.06);z-index:590;pointer-events:none;display:none;box-sizing:border-box}
 body.placing #snKreis{display:block}
+body.sperrzone #snKreis{border-color:#e5484d;background:rgba(229,72,77,.10)}
+body.sperrzone #placeHint{color:#ffb3b5}
+body.sperrzone #placeBar [data-act="place-ok"]{opacity:.45}
 #cross{position:absolute;left:50%;top:50%;width:48px;height:58px;margin:-58px 0 0 -24px;z-index:600;pointer-events:none;display:none}
 .snlabel{pointer-events:none}
 .snlabel span{position:absolute;left:0;top:0;white-space:nowrap;font:700 12px/1 'DM Sans',system-ui,sans-serif;letter-spacing:.01em;color:#f6e9e4;text-shadow:0 0 3px #1c1016,0 0 6px #1c1016,0 1px 2px #000;transform-origin:center}
@@ -322,7 +325,8 @@ body.pubon #pubFilt{opacity:1;transform:none;pointer-events:auto}
 .natur svg{flex:none;width:22px;height:22px;margin-top:2px;stroke:#9cc79a}
 .natur p{margin:0;font-size:14px;line-height:1.4}
 .pubchk:has(input:disabled){opacity:.6}
-.pubhint{margin:6px 2px 0;color:#f2b8c8}.pubhint:empty{display:none}
+.pubhint{margin:6px 2px 0;color:#f2b8c8}
+#zoneHint{margin:8px 2px 12px}.pubhint:empty{display:none}
 .sperre{margin:10px 0 0}.sperre p{margin:6px 2px 0;color:var(--mut)}
 .badge.warn{background:rgba(242,184,200,.14);color:#f2b8c8}
 .rev-acts{display:flex;gap:14px}
@@ -942,6 +946,7 @@ function showForm() {
     <div class="addrrow"><label>Adresse<input id="fAddr" maxlength="200" value="${esc(d.address)}" placeholder="Adresse wird ermittelt…" autocomplete="off"></label>
       <button type="button" class="btn" data-act="readdr" aria-label="Adresse aus Position neu ermitteln">${ico('refresh')}</button></div>
     <button type="button" class="linkbtn" data-act="move">Position auf der Karte ändern</button>
+    <p class="small pubhint" id="zoneHint"></p>
     <div id="natHint"></div>
     <label class="chk"><input type="checkbox" id="fOffen"${d.offen ? ' checked' : ''}><span><b>${ico('heart')} Noch nicht besucht</b><br><span class="small mut">Landet in euren Favoriten (Herz oben). Bewerten könnt ihr, sobald ihr da wart.</span></span></label>
     <div class="ratesec"><h3>Bewertung</h3>
@@ -964,13 +969,15 @@ async function formUmgebung(d) {
   if (draft !== d || mode !== 'form' || !d.umg) return;
   const nh = $('#natHint');
   if (nh) nh.innerHTML = d.umg.schutz ? `<div class="natur">${ico('leaf')}<p><b>${esc(d.umg.schutz.name || 'Schutzgebiet')}</b> – ${/national/i.test(d.umg.schutz.klasse) ? 'Nationalpark' : 'Naturschutzgebiet'}. Bitte auf den Wegen bleiben, nichts zurücklassen und die Regeln vor Ort beachten (oft Betretungs- und Hundeverbote, kein Feuer).</p></div>` : '';
-  const pb = $('#fPub'), ph = $('#pubHint');
-  if (d.umg.zone && pb) {
-    if (pb.checked) { pb.checked = false; d.pub = false; }
-    pb.disabled = true;
-    if (ph) ph.textContent = sperreText({ art: 'zone', ...d.umg.zone });
+  const pb = $('#fPub'), ph = $('#pubHint'), zh = $('#zoneHint'), sv = $('#pf button[type="submit"]');
+  if (d.umg.zone) {
+    if (pb) { pb.checked = false; d.pub = false; pb.disabled = true; }
+    if (ph) ph.textContent = '';
+    if (zh) zh.textContent = zoneText(d.umg.zone);
+    if (sv) sv.disabled = true;
   }
 }
+const zoneText = z => `Hier geht kein Spot: ${z.m} m bis zu ${ZONE_ART[z.typ] || 'einer Schule, Kita oder einem Spielplatz'}${z.name ? ' („' + String(z.name).slice(0, 80) + '“)' : ''}. Im Umkreis von 200 m um Schulen, Kitas und Spielplätze sind keine Spots erlaubt – auch keine privaten. Verschieb die Position oder brich ab.`;
 function syncDraft() {
   if (!draft || !$('#pf')) return;
   draft.name = $('#fName').value.trim();
@@ -1001,6 +1008,7 @@ function showProfile(id, keepView) {
   const r = p.r || {};
   const when = fmtDate(p.updatedAt) || fmtDate(p.createdAt);
   open(`<div class="head">${avatar(p)}<div><h2>${esc(p.name)}</h2><p class="addr">${esc(p.address || 'Keine Adresse')}</p></div></div>
+    ${p.zone ? `<div class="sperre"><span class="badge warn">Sperrzone</span><p class="small">${esc(`Liegt ${Number(p.zone.m) || 0} m von ${ZONE_ART[p.zone.typ] || 'einer Schule, Kita oder einem Spielplatz'} entfernt. Im Umkreis von 200 m sind keine Spots erlaubt – bitte verschieben oder löschen.`)}</p></div>` : ''}
     ${p.pub && p.sperre ? `<div class="sperre"><span class="badge warn">${ico('globe')} Nicht öffentlich</span><p class="small">${esc(sperreText(p.sperre))}</p></div>` : p.pub ? `<span class="badge">${ico('globe')} Öffentlich geteilt${p.pub !== me.uid ? ' (von einem Mitglied)' : ''}</span>` : ''}
     ${p.offen ? `<span class="badge wish">${ico('heart')} Favorit · noch nicht besucht</span>
     <button class="btn primary wide besucht" data-act="besucht" data-id="${esc(p.id)}">Wir waren da – jetzt bewerten</button>` : `<div class="score"><b>${clampR(r.g)}</b><div>${stars('g', clampR(r.g))}<small>Gesamt von 10</small></div></div>
@@ -1758,9 +1766,16 @@ async function strassenZeigen(lat, lng, quelle) {
   for (const s of snPlatzieren(found)) L.marker([s.lat, s.lng], { interactive: false, keyboard: false, zIndexOffset: 900, icon: L.divIcon({ className: 'snlabel', html: `<span style="transform:translate(-50%,-50%) rotate(${s.deg.toFixed(1)}deg)">${esc(s.name)}</span>`, iconSize: [0, 0] }) }).addTo(SN.layer);
   const h = $('#placeHint');
   if (h && quelle === 'platzieren') h.textContent = found.length && found[0].d <= 35 ? found[0].name : 'Karte verschieben, bis die Nadel sitzt';
+  if (quelle === 'platzieren') { // Sperrzone (Schule, Kita, Spielplatz) gleich beim Schieben zeigen
+    let u = null; try { u = await umgebung(lat, lng); } catch {}
+    if (req !== SN.req || SN.aktiv !== 'platzieren') return;
+    SN.zone = u && u.zone ? u.zone : null;
+    document.body.classList.toggle('sperrzone', !!SN.zone);
+    if (h && SN.zone) h.textContent = `Sperrzone: ${SN.zone.typ || 'Kita'} in ${SN.zone.m} m`;
+  }
 }
 function strassenWeg() {
-  SN.aktiv = ''; SN.req++; clearTimeout(SN.t);
+  SN.aktiv = ''; SN.req++; clearTimeout(SN.t); SN.zone = null; document.body.classList.remove('sperrzone');
   if (SN.layer) { SN.layer.remove(); SN.layer = null; }
   if (SN.circle) { SN.circle.remove(); SN.circle = null; }
   const h = $('#placeHint'); if (h) h.textContent = 'Karte verschieben, bis die Nadel sitzt';
@@ -1776,6 +1791,7 @@ function snBeimSchieben() {
   if (SN.aktiv !== 'platzieren') return;
   snKreisGroesse();
   if (SN.layer) SN.layer.clearLayers();
+  SN.zone = null; document.body.classList.remove('sperrzone');
   clearTimeout(SN.t); SN.t = setTimeout(() => { if (SN.aktiv === 'platzieren') { const m = map.getCenter(); strassenZeigen(m.lat, m.lng, 'platzieren'); } }, 160);
 }
 
@@ -1789,6 +1805,7 @@ function startPlacing(done, cancel, at) {
   map.off('move zoom', snBeimSchieben); map.on('move zoom', snBeimSchieben);
 }
 function endPlacing(ok) {
+  if (ok && SN.zone) { toast(`Hier geht kein Spot: ${SN.zone.m} m bis zu ${ZONE_ART[SN.zone.typ] || 'einer Kita'}. Im Umkreis von 200 m um Schulen, Kitas und Spielplätze sind keine Spots erlaubt.`, 5000); return; }
   const p = placing; placing = null;
   document.body.classList.remove('placing');
   map.off('move zoom', snBeimSchieben); strassenWeg();
@@ -2399,7 +2416,7 @@ function onSnap(snap) {
   snap.forEach(d => {
     const x = d.data() || {};
     if (!finite(x.lat) || !finite(x.lng)) return;
-    const p = { id: d.id, name: String(x.name || 'Ohne Namen').slice(0, 80), desc: String(x.desc || '').slice(0, 1000), address: String(x.address || '').slice(0, 200), lat: x.lat, lng: x.lng, photo: okPhoto(x.photo) ? x.photo : '', r: (() => { const rr = x.r || {}, sc = x.rs === 10 ? 1 : 2; return { g: clampR((Number(rr.g) || 0) * sc), a: clampR((Number(rr.a) || 0) * sc), u: clampR((Number(rr.u) || 0) * sc) }; })(), fav: Number(x.fav) || 0, pub: typeof x.pub === 'string' ? x.pub.slice(0, 80) : '', offen: x.offen === true, jz: zeitOk('jz', x.jz), tz: zeitOk('tz', x.tz), quelle: typeof x.quelle === 'string' ? x.quelle.slice(0, 80) : '', sperre: x.pubSperre && typeof x.pubSperre === 'object' ? x.pubSperre : null, createdAt: x.createdAt, updatedAt: x.updatedAt };
+    const p = { id: d.id, name: String(x.name || 'Ohne Namen').slice(0, 80), desc: String(x.desc || '').slice(0, 1000), address: String(x.address || '').slice(0, 200), lat: x.lat, lng: x.lng, photo: okPhoto(x.photo) ? x.photo : '', r: (() => { const rr = x.r || {}, sc = x.rs === 10 ? 1 : 2; return { g: clampR((Number(rr.g) || 0) * sc), a: clampR((Number(rr.a) || 0) * sc), u: clampR((Number(rr.u) || 0) * sc) }; })(), fav: Number(x.fav) || 0, pub: typeof x.pub === 'string' ? x.pub.slice(0, 80) : '', offen: x.offen === true, jz: zeitOk('jz', x.jz), tz: zeitOk('tz', x.tz), quelle: typeof x.quelle === 'string' ? x.quelle.slice(0, 80) : '', sperre: x.pubSperre && typeof x.pubSperre === 'object' ? x.pubSperre : null, zone: x.zone && typeof x.zone === 'object' ? x.zone : null, createdAt: x.createdAt, updatedAt: x.updatedAt };
     seen.add(d.id); pins.set(d.id, p); upsertMarker(p);
   });
   for (const id of [...pins.keys()]) if (!seen.has(id)) { pins.delete(id); const m = markers.get(id); if (m) m.remove(); markers.delete(id); }
@@ -2412,10 +2429,15 @@ function onSnap(snap) {
   }
   if (mode === 'list') refreshList();
 }
-function savePin() {
+async function savePin() {
   syncDraft();
   const d = draft;
   if (!d) return;
+  // Sperrzone: auch private Spots nicht im Umkreis von 200 m um Schulen, Kitas, Spielplätze
+  const key = d.lat.toFixed(5) + ',' + d.lng.toFixed(5);
+  if (!d.umg || d.umgKey !== key) { d.umgKey = key; try { d.umg = await Promise.race([umgebung(d.lat, d.lng), new Promise(r => setTimeout(() => r(null), 5000))]); } catch { d.umg = null; } }
+  if (draft !== d) return;
+  if (d.umg && d.umg.zone) { const zh = $('#zoneHint'); if (zh) { zh.textContent = zoneText(d.umg.zone); if (zh.scrollIntoView) zh.scrollIntoView({ block: 'center', behavior: 'smooth' }); } toast('In einer Sperrzone kann kein Spot gespeichert werden', 4500); return; }
   if (!d.name) { toast('Bitte gib dem Spot einen Namen'); $('#fName').focus(); return; }
   if (!d.offen) { // besuchte Spots: in jeder Kategorie mindestens ein ganzer Stern (= 2 von 10)
     const fehlt = CATS.filter(([k]) => clampR(d.r[k]) < 2);
