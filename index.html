@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="GS">
-<meta name="app-version" content="2026.12.03-43">
+<meta name="app-version" content="2026.12.03-44">
 <meta name="theme-color" content="#1c1016">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -87,6 +87,8 @@ input[hidden]{display:none!important}
 .lb .lbc{position:absolute;top:calc(env(safe-area-inset-top) + 26px);left:18px;background:none;font-size:14px;color:#b89aa8;pointer-events:none}
 .me{width:18px;height:18px;border-radius:50%;background:#2f80ff;border:3px solid #fff;box-shadow:0 0 0 6px rgba(47,128,255,.22)}
 
+#snKreis{position:absolute;left:50%;top:50%;width:200px;height:200px;margin:-100px 0 0 -100px;border-radius:50%;border:1.5px dashed rgba(242,184,200,.85);background:rgba(242,184,200,.06);z-index:590;pointer-events:none;display:none;box-sizing:border-box}
+body.placing #snKreis{display:block}
 #cross{position:absolute;left:50%;top:50%;width:48px;height:58px;margin:-58px 0 0 -24px;z-index:600;pointer-events:none;display:none}
 .snlabel{pointer-events:none}
 .snlabel span{position:absolute;left:0;top:0;white-space:nowrap;font:700 12px/1 'DM Sans',system-ui,sans-serif;letter-spacing:.01em;color:#f6e9e4;text-shadow:0 0 3px #1c1016,0 0 6px #1c1016,0 1px 2px #000;transform-origin:center}
@@ -355,7 +357,7 @@ body.pubon #pubFilt{opacity:1;transform:none;pointer-events:auto}
   <button class="fab main" data-act="add" aria-label="Spot hinzufügen" data-ic="plus"></button>
 </div>
 
-<svg id="cross" viewBox="0 0 48 58" aria-hidden="true"><path d="M24 57 16 44h16z" fill="#fff"/><circle cx="24" cy="24" r="21" fill="#c4456c" stroke="#fff" stroke-width="3"/><circle cx="24" cy="24" r="5" fill="#fff"/></svg>
+<div id="snKreis" aria-hidden="true"></div><svg id="cross" viewBox="0 0 48 58" aria-hidden="true"><path d="M24 57 16 44h16z" fill="#fff"/><circle cx="24" cy="24" r="21" fill="#c4456c" stroke="#fff" stroke-width="3"/><circle cx="24" cy="24" r="5" fill="#fff"/></svg>
 <div id="placeHint" class="chip">Karte verschieben, bis die Nadel sitzt</div>
 <div id="placeBar"><button class="btn" data-act="place-cancel">Abbrechen</button><button class="btn primary" data-act="place-ok">Hier setzen</button></div>
 
@@ -1744,7 +1746,8 @@ function snPlatzieren(found) {
 async function strassenZeigen(lat, lng, quelle) {
   if (!map) return;
   SN.aktiv = quelle; const req = ++SN.req;
-  if (!SN.circle) SN.circle = L.circle([lat, lng], { radius: SN.R, color: '#f2b8c8', weight: 1.5, opacity: .8, dashArray: '4 6', fillColor: '#f2b8c8', fillOpacity: .06, interactive: false }).addTo(map);
+  if (quelle === 'platzieren') snKreisGroesse();
+  else if (!SN.circle) SN.circle = L.circle([lat, lng], { radius: SN.R, color: '#f2b8c8', weight: 1.5, opacity: .8, dashArray: '4 6', fillColor: '#f2b8c8', fillOpacity: .06, interactive: false, renderer: L.svg({ padding: 1 }) }).addTo(map);
   else SN.circle.setLatLng([lat, lng]);
   const z = 14, n = 2 ** z, fx = (lng + 180) / 360 * n, fy = (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n;
   const tiles = new Set(); for (const ox of [-.12, 0, .12]) for (const oy of [-.12, 0, .12]) tiles.add(Math.floor(fx + ox) + '/' + Math.floor(fy + oy)); // ~150 m Rand
@@ -1762,9 +1765,16 @@ function strassenWeg() {
   if (SN.circle) { SN.circle.remove(); SN.circle = null; }
   const h = $('#placeHint'); if (h) h.textContent = 'Karte verschieben, bis die Nadel sitzt';
 }
+// 100 m in Bildschirmpunkten beim aktuellen Zoom
+function snKreisGroesse() {
+  const k = $('#snKreis'); if (!k || !map) return;
+  const c = map.getCenter(), mpp = 40075016.686 * Math.cos(c.lat * Math.PI / 180) / (256 * 2 ** map.getZoom());
+  const d = Math.round(2 * SN.R / mpp);
+  k.style.width = k.style.height = d + 'px'; k.style.margin = `${-d / 2}px 0 0 ${-d / 2}px`;
+}
 function snBeimSchieben() {
   if (SN.aktiv !== 'platzieren') return;
-  const c = map.getCenter(); if (SN.circle) SN.circle.setLatLng(c);
+  snKreisGroesse();
   if (SN.layer) SN.layer.clearLayers();
   clearTimeout(SN.t); SN.t = setTimeout(() => { if (SN.aktiv === 'platzieren') { const m = map.getCenter(); strassenZeigen(m.lat, m.lng, 'platzieren'); } }, 160);
 }
@@ -1776,12 +1786,12 @@ function startPlacing(done, cancel, at) {
   document.body.classList.add('placing');
   placing = { done, cancel };
   strassenWeg(); const c = map.getCenter(); strassenZeigen(c.lat, c.lng, 'platzieren');
-  map.off('move', snBeimSchieben); map.on('move', snBeimSchieben);
+  map.off('move zoom', snBeimSchieben); map.on('move zoom', snBeimSchieben);
 }
 function endPlacing(ok) {
   const p = placing; placing = null;
   document.body.classList.remove('placing');
-  map.off('move', snBeimSchieben); strassenWeg();
+  map.off('move zoom', snBeimSchieben); strassenWeg();
   if (!p) return;
   if (ok) { const c = map.getCenter(); p.done(c.lat, c.lng); } else if (p.cancel) p.cancel();
 }
