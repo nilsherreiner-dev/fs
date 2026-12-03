@@ -26,7 +26,7 @@ else:
         for d in get(f'karten/{kid}/pins?pageSize=300').get('documents', []):
             f = {kk: py(v) for kk, v in d.get('fields', {}).items()}
             if isinstance(f.get('lat'), (int, float)): alle.append((d.get('updateTime', ''), f))
-    for _, f in sorted(alle, key=lambda a: a[0], reverse=True)[:3]:
+    for _, f in sorted(alle, key=lambda a: a[0], reverse=True)[:2]:
         stellen.append((f.get('name', '?'), float(f['lat']), float(f['lng']), {'pub': bool(f.get('pub')), 'pubSperre': f.get('pubSperre')}))
 js = r"""
 const g = require('./functions/geo.js'); const { VectorTile } = require('@mapbox/vector-tile'); const Pbf = require('pbf');
@@ -42,11 +42,13 @@ const [lat, lng] = process.argv.slice(1).map(Number);
         if (m <= 300 && (name !== 'building' || m <= 40)) out.push([Math.round(m), name, f.properties.class || '', f.properties.subclass || '', f.properties.name || '', geo.type]); } }
   }
   out.sort((a, b) => a[0] - b[0]);
-  for (const o of out.slice(0, 40)) console.log('  ' + String(o[0]).padStart(4) + ' m  ' + o.slice(1).join(' | '));
+  const wichtig = o => /school|kindergarten|childcare|playground|education/.test(o[2] + ' ' + o[3]) || /kita|kinder|kunter|schul|spiel/i.test(o[4]) || (o[1] === 'building' && o[0] <= 15);
+  const seen = new Set();
+  for (const o of out.filter(wichtig)) { const k = o.join('|'); if (seen.has(k)) continue; seen.add(k); console.log('  ' + String(o[0]).padStart(4) + ' m  ' + o.slice(1).join(' | ')); }
   console.log('  Ergebnis Sperrzone:', JSON.stringify(await g.sperrzone(lat, lng)));
 })();
 """
 for name, lat, lng, info in stellen:
-    print(f'{name}  {lat:.6f}, {lng:.6f}  {json.dumps(info, ensure_ascii=False) if info else ""}')
+    print(f'### {name}  {lat:.6f}, {lng:.6f}  {json.dumps(info, ensure_ascii=False) if info else ""}')
     subprocess.run(['node', '-e', js, str(lat), str(lng)], env={**os.environ, 'NODE_PATH': 'functions/node_modules'})
 print('FERTIG-CHECK')

@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="GS">
-<meta name="app-version" content="2026.12.03-46">
+<meta name="app-version" content="2026.12.03-47">
 <meta name="theme-color" content="#1c1016">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -1688,8 +1688,8 @@ async function snKachel(x, y, z) {
   SN.tiles.set(key, prom); if (SN.tiles.size > 80) SN.tiles.delete(SN.tiles.keys().next().value);
   return prom;
 }
-const ZONE_POI = new Set(['school', 'kindergarten', 'childcare', 'playground']), ZONE_FL = new Set(['school', 'kindergarten', 'playground']), ZONE_M = 200, ZONE_PRIVAT_M = 100; // öffentlich: 200 m, überhaupt: 100 m
-const ZONE_TYP = { school: 'Schule', kindergarten: 'Kita', childcare: 'Kita', playground: 'Spielplatz' };
+const ZONE_POI = new Set(['school', 'kindergarten', 'childcare', 'playground']), ZONE_FL = new Set(['school', 'kindergarten', 'playground', 'education']), ZONE_M = 200, ZONE_PRIVAT_M = 100; // öffentlich: 200 m, überhaupt: 100 m
+const ZONE_TYP = { school: 'Schule', education: 'Schule', kindergarten: 'Kita', childcare: 'Kita', playground: 'Spielplatz' };
 const SCHUTZ_RE = /naturschutz|nature_reserve|national_?park|nationalpark|wildnis|biosph/i; // nicht: Landschaftsschutzgebiet (zu großflächig, kein Wegegebot)
 // Abstand in Metern vom Punkt zu einer GeoJSON-Geometrie (0 = innerhalb der Fläche) – wie in functions/geo.js
 function geoAbstand(geo, lat, lng) {

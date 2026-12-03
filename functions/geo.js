@@ -8,8 +8,8 @@ const Pbf = require('pbf');
 
 const ZONE_M = 200, ZONE_PRIVAT_M = 100, Z = 14; // öffentlich teilen: 200 m, Spots überhaupt (auch privat): 100 m
 const POI = new Set(['school', 'kindergarten', 'childcare', 'playground']);
-const FLAECHE = new Set(['school', 'kindergarten', 'playground']);
-const TYP = { school: 'Schule', kindergarten: 'Kita', childcare: 'Kita', playground: 'Spielplatz' };
+const FLAECHE = new Set(['school', 'kindergarten', 'playground', 'education']); // education = landuse=education (Schulgelände)
+const TYP = { school: 'Schule', education: 'Schule', kindergarten: 'Kita', childcare: 'Kita', playground: 'Spielplatz' };
 
 let tj = null;
 const cache = new Map(); // Kachel → Merkmale (je Funktionsinstanz)
